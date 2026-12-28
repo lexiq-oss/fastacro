@@ -1,0 +1,26 @@
+% Run LaTeX twice: the list needs the data of the first run.
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{fastacro}
+\usepackage[colorlinks]{hyperref}
+
+\acsetup{make-links = true, pages/display = all}
+
+\DeclareAcronym{cnn}{short = CNN, long = convolutional neural network}
+\DeclareAcronym{gpu}{short = GPU, long = graphics processing unit}
+\DeclareAcronym{mri}{
+  short = MRI ,
+  long = magnetic resonance imaging ,
+  short-indefinite = an
+}
+
+\begin{document}
+\section{Method}
+We train \iac{cnn} on \ac{mri} scans. The \ac{cnn} runs on two \acp{gpu},
+and each \ac{gpu} holds half of the batch.
+
+\newpage
+Later pages use the short form: \iac{mri} scan, two \acp{cnn}.
+
+\printacronyms
+\end{document}

@@ -1,0 +1,181 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.7cm]{geometry}
+\usepackage{lmodern,microtype,array,longtable,fancyvrb,xcolor}
+\usepackage{fastacro}
+\usepackage[colorlinks,allcolors=lexiq]{hyperref}
+\definecolor{lexiq}{HTML}{2F4AC0}
+\setlength\parindent{0pt}\setlength\parskip{6pt}
+\setlength\emergencystretch{3em}
+\DefineVerbatimEnvironment{code}{Verbatim}{fontsize=\small,xleftmargin=1.2em}
+\newcommand\cs[1]{\texttt{\textbackslash #1}}
+\newcommand\opt[1]{\texttt{#1}}
+\acsetup{make-links,pages/display=all}
+\DeclareAcronym{cnn}{short=CNN,long=convolutional neural network}
+\DeclareAcronym{gpu}{short=GPU,long=graphics processing unit}
+\DeclareAcronym{mp}{short=MP,long=Member of Parliament,
+  long-plural-form=Members of Parliament,short-indefinite=an}
+\title{fastacro\\[4pt]\large Fast acronyms with the interface of acro}
+\author{Lexiq\quad\url{https://fastacro.lexiq.app}}
+\date{Version 1.0.0, 2026-12-28}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Switching from acro}
+Change one line in the preamble:
+\begin{code}
+\usepackage{acro}      % before
+\usepackage{fastacro}  % after
+\end{code}
+Declarations, commands, options and templates of acro version~3 keep working.
+Put \texttt{fastacro.sty} next to your document, or into
+\texttt{tex/latex/fastacro} of your local \texttt{texmf} tree. The package needs
+\LaTeX\ from June 2022 or later and runs with pdf\LaTeX, Xe\LaTeX\ and
+Lua\LaTeX. It loads \texttt{etoolbox} and \texttt{translations}.
+
+This manual covers everyday use. fastacro follows the documented interface of
+acro~3.8, so the acro manual (\texttt{texdoc acro}) is the full reference for
+options and templates. Section~\ref{sec:differences} lists the differences.
+
+\section{Declaring acronyms}
+\begin{code}
+\DeclareAcronym{cnn}{short = CNN, long = convolutional neural network}
+\DeclareAcronym{mp}{
+  short = MP ,
+  long = Member of Parliament ,
+  long-plural-form = Members of Parliament ,
+  short-indefinite = an
+}
+\end{code}
+Declare acronyms in the preamble. \opt{short} and \opt{long} are required. Put
+a value with a comma in braces.
+
+\begin{longtable}{@{}>{\ttfamily}lp{.5\linewidth}@{}}
+\normalfont\bfseries Property & \bfseries Meaning\\\hline\endhead
+short, long & the two forms\\
+alt & an alternative short form\\
+short-plural, long-plural & plural ending, \texttt{s} by default\\
+short-plural-form, long-plural-form & the whole plural, if an ending is not enough\\
+short-indefinite, long-indefinite & indefinite article, \texttt{a} by default\\
+foreign, foreign-babel & original long form and its babel language\\
+extra & more information for the list\\
+list & text for the list, if not the long form\\
+single & text for an acronym that is used only once\\
+sort & sort key, if not the short form\\
+tag & comma list of tags to select acronyms for a list\\
+cite & citation key, with options: \texttt{[see][p.~4]\{key\}}\\
+format, short-format, long-format & font commands\\
+first-style, subsequent-style & template for the first and for later uses\\
+pdfstring & plain text for bookmarks\\
+index, index-sort, no-index & control the index entry\\
+\end{longtable}
+
+\section{Using acronyms}
+First use: \verb|\ac{cnn}| gives ``\ac{cnn}''. Later: ``\ac{cnn}''.
+
+\begin{longtable}{@{}llll@{}}
+\bfseries Command & \bfseries Plural & \bfseries With article & \bfseries Prints\\\hline
+\cs{ac} & \cs{acp} & \cs{iac} & full form first, then the short form\\
+\cs{acs} & \cs{acsp} & \cs{iacs} & short form, \acs*{mp}, \acsp*{mp}, \iacs*{mp}\\
+\cs{acl} & \cs{aclp} & \cs{iacl} & long form, \aclp*{mp}\\
+\cs{aca} & \cs{acap} & \cs{iaca} & alternative form\\
+\cs{acf} & \cs{acfp} & \cs{iacf} & full form, \acf*{mp}\\
+\end{longtable}
+Write the first letter as a capital, as in \cs{Ac}, \cs{Acp} and \cs{Iac}, to
+start a sentence. A star, \verb|\ac*{cnn}|, does not count as a use. An optional
+argument sets options for one call: \verb|\ac[first-style=footnote]{cnn}|.
+
+\cs{acuse}, \cs{acreset} mark acronyms as used or unused and take a comma list,
+\cs{acuseall} and \cs{acresetall} act on all of them. Between
+\cs{acswitchoff} and \cs{acswitchon} nothing counts. Floats, the title and the
+table of contents are switched off by default.
+
+\section{The list}
+\verb|\printacronyms| prints all acronyms that were used. Run \LaTeX\ twice.
+\begin{code}
+\printacronyms[
+  template = longtable ,   % description, tabular, longtable, supertabular,
+                           % xltabular, tabularray, lof, toc
+  heading  = section* ,    % or none, section, chapter, chapter*, ...
+  name     = Abbreviations ,
+  include  = physics ,     % only these tags; exclude = ... leaves tags out
+  sort     = true ,
+  display  = used ,        % or all
+  pages    = { display = all }
+]
+\end{code}
+This is the list for this manual:
+\printacronyms[heading=none]
+
+\section{Options}
+Set options with \cs{acsetup}, or when you load the package.
+
+\begin{longtable}{@{}>{\ttfamily}lp{.5\linewidth}@{}}
+\normalfont\bfseries Option & \bfseries Meaning\\\hline\endhead
+first-style = long-short & also \opt{short-long}, \opt{footnote}, \opt{long}, \opt{short}\\
+single = 1 & use \opt{single-style} for acronyms used at most this often\\
+make-links = true & link to the list (needs \texttt{hyperref})\\
+pages/display = first {\normalfont or} all & page numbers in the list\\
+format/short, format/long & font commands for all acronyms\\
+cite/display = first {\normalfont or} all, none & when to cite\\
+cite/group = true & citation inside the parentheses\\
+index/use = true & write index entries\\
+barriers/use, barriers/reset & with \cs{acbarrier}: count per chapter\\
+use-id-as-short = true & \opt{short} defaults to the id\\
+case-sensitive = false & \verb|\ac{CNN}| and \verb|\ac{cnn}| are the same\\
+uppercase/first {\normalfont or} all & what \cs{Ac} does\\
+language = german & language of ``page'', ``or'' and the list name\\
+\end{longtable}
+
+\section{Your own templates and commands}
+\begin{code}
+\NewAcroTemplate{dash}{%
+  \acroiffirstTF
+    {\acrowrite{short}, \acrowrite{long}}
+    {\acrowrite{short}}%
+}
+\acsetup{first-style = dash}
+
+\DeclareAcroEnding{possessive}{'s}{'s}
+\NewAcroCommand\acg{m}{\acropossessive\UseAcroTemplate{first}{#1}}
+\end{code}
+
+\section{Differences from acro}\label{sec:differences}
+Once both have settled, the pages come out the same. The test suite compares
+them pixel by pixel. These differences are on purpose:
+\begin{itemize}
+\item The first run prints full and short forms. acro prints only long forms
+  until the \texttt{aux} file exists.
+\item With \cs{acbarrier} in the middle of a page, fastacro credits the
+  page to the part that contains the use. acro looks at the end of the page.
+\item Ids in running heads keep their case, so \verb|\chapter{The \ac{nasa} plan}|
+  works in classes with uppercase heads.
+\item You are asked to rerun only if the printed result can change.
+\end{itemize}
+Not included: the interface of acro version~2, its upgrade messages, and the
+internal \texttt{expl3} functions of acro (\verb|\acro_...:n|).
+
+\section{Why it is fast}
+Setting a property in acro searches the list of all values of that property
+several times and then removes duplicates, which takes quadratic time. It
+happens for about a hundred properties per declaration and again for each use.
+fastacro keeps every value in a control sequence of its own. A lookup takes the
+same time for ten acronyms as for a thousand. Fallbacks, such as \opt{sort} for
+\opt{short}, are followed on reading and never copied, and usage goes to the
+\texttt{aux} file once per acronym, not once per use.
+
+\section{License}
+fastacro comes under the Lexiq Attribution License~1.0, see the file
+\texttt{LICENSE}. Personal, academic and research use needs no credit. For
+professional use, credit fastacro once where readers can find it.
+\cs{fastacrocredit} prints:
+
+\begin{quote}\fastacrocredit\end{quote}
+
+If you reuse the code, keep the license with it and credit fastacro by Lexiq.
+
+fastacro is an independent implementation and has no affiliation with acro. Our
+thanks go to Clemens Niederberger, who designed the interface that this package
+follows.
+\end{document}
