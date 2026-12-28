@@ -25,7 +25,7 @@ Seconds for one pdfLaTeX run on an Apple M4 Pro with TeX Live 2026. The test doc
 | 30 pages, 25 acronyms | 4.6 | 0.6 | 0.5 |
 | 30 pages, 100 acronyms | 17.1 | 0.7 | 0.5 |
 | 30 pages, 500 acronyms | 1039 (first run) | 0.8 | 0.5 |
-| 300 pages, 500 acronyms | over 10 min | 2.2 | 1.4 |
+| 300 pages, 500 acronyms | stopped after 30 min | 2.2 | 1.4 |
 | 500 pages, 1000 acronyms | not run | 3.6 | 2.1 |
 
 Measure it on your machine with `bench/run.sh fastacro 500 300`.
