@@ -1,7 +1,7 @@
-<a href="https://github.com/lexiq-oss"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/lockup-on-dark.svg">
-  <img src="site/lockup.svg" alt="lexiq-oss" height="48">
-</picture></a>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/lexiq-oss/.github/main/profile/assets/lockup-on-dark.svg">
+  <img src="https://raw.githubusercontent.com/lexiq-oss/.github/main/profile/assets/lockup.svg" width="360" alt="lexiq-oss">
+</picture>
 
 # fastacro
 
