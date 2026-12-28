@@ -1,0 +1,19 @@
+\documentclass{article}
+\usepackage[ngerman,english]{babel}
+\usepackage{acro}
+\acsetup{first-style=footnote,format/first-long=\bfseries,single=1}
+\DeclareAcronym{nasa}{short=NASA,long=National Aeronautics and Space Administration}
+\DeclareAcronym{mp}{short=MP,long=Member of Parliament,long-plural-form=Members of Parliament,short-indefinite=an}
+\DeclareAcronym{ufo}{short=UFO,long=unidentified flying object,long-indefinite=an,extra=seen at night}
+\DeclareAcronym{jpg}{short=JPEG,sort=jpeg,alt=JPG,long=joint photographic experts group,tag=file}
+\DeclareAcronym{png}{short=PNG,long=portable network graphics,tag=file,foreign=Bildformat,foreign-babel=ngerman}
+\DeclareAcronym{cdma}{short=CDMA,long=Code Division Multiple Access,long-plural=es}
+\DeclareAcronym{lox}{short=\emph{LOX},long=Liquid Oxygen,pdfstring=LOX,short-format=\scshape,long-format=\itshape}
+\DeclareAcronym{nad}{short={NAD\textsuperscript{+}},short-plural=,long=Nicotinamide Adenine Dinucleotide,sort=NAD}
+\DeclareAcronym{unused}{short=UNU,long=never used}
+\DeclareAcronym{once}{short=ONE,long=used only once,single={the single form}}
+\DeclareAcronym{both}{short=BTH,long=both,uselist={nasa,ufo}}
+\begin{document}
+\ac{nasa}, \ac{nasa}. \ac{ufo}, and \ac{ufo}. \ac{once} \Ac{png}. \acp{jpg} \acp{jpg}, \ac{cdma}
+\printacronyms[sort=false,heading=section,name={Short forms}]
+\end{document}

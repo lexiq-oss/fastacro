@@ -1,0 +1,21 @@
+\documentclass{article}
+\usepackage{acro,tabularx,longtable}
+\DeclareAcroProperty{unit}\DeclareAcroProperty?{old}
+\DeclareAcroEnding{possessive}{'s}{'s}
+\DeclareAcroArticle{definite}{the}
+\NewAcroPreset{lab}{tag=lab,format=\sffamily}
+\NewAcroCommand\acg{m}{\acropossessive\UseAcroTemplate{first}{#1}}
+\NewAcroCommand\Dac{m}{\acroupper\acrodefinite\UseAcroTemplate{first}{#1}}
+\NewAcroCommand\acu{mm}{\UseAcroTemplate{unit}[2]{#1}{#2}}
+\NewAcroTemplate{unit}{\acrowrite{short} in \acroifTF{unit}{\acrowrite{unit}}{none} #2 \acroifbooleanTF{old}{old}{new} \acroiftagTF{lab}{lab}{field}}
+\NewAcroTemplate[list]{own}{\acroheading\acropreamble\acronymsmapT{\AcroAddRow{\acrowrite{short}&\acrowrite{unit}&\acrofield{##1}{long}\tabularnewline}}\noindent\begin{tabular}{lll}\AcronymTable\end{tabular}\acropostamble}
+\DeclareAcronym{f}{short=\ensuremath{f},long=frequency,unit=Hz,old,preset=lab}
+\DeclareAcronym{m}{short=\ensuremath{m},long=mass,unit=kg,tag=lab}
+\DeclareAcronym{n}{short=N,long=name}
+\begin{document}
+\acg{f} \acg{f} \Dac{n} \Dac{n} \acu{f}{x} \acu{m}{y} \acu{n}{z}
+\begin{table}\ac{m}\caption{\ac{m}}\end{table} \ac{m}\par
+\noindent\begin{tabularx}{\linewidth}{lX}\acf{f}&\ac{n}\end{tabularx}
+\begin{longtable}{ll}\ac{n}&\ac{m}\\\end{longtable}
+\printacronyms[template=own,preamble=Before,postamble=After]
+\end{document}

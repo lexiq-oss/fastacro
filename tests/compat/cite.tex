@@ -1,0 +1,12 @@
+\documentclass{article}
+\usepackage{acro}
+\acsetup{single-style=short,minimal-usage=2,cite/group=true,cite/cmd=\cite,use-only-first=false}
+\DeclareAcronym{a}{short=AAA,long=first thing,cite=knuth}
+\DeclareAcronym{b}{short=BBB,long=second thing,cite={[see][p.~4]{knuth}},before-citation=!}
+\DeclareAcronym{c}{short=CCC,long=third thing,cite={[p.~4]lamport},post=?}
+\begin{document}
+\ac{a} \ac{a} \ac{a} \ac{b} \ac{b} \ac{b} \ac{c} \ac{c} \ac{c}
+\acsetup{cite/group=false}\acresetall
+\ac{a} \ac{a} \ac{b} \ac{b} \ac{c} \ac{c} \acsetup{cite/display=all}\acs{a} \acs{b} \acs{c} \ac*{c}
+\begin{thebibliography}{9}\bibitem{knuth}Knuth\bibitem{lamport}Lamport\end{thebibliography}
+\end{document}

@@ -1,0 +1,23 @@
+\documentclass{book}
+\usepackage[ngerman,english]{babel}
+\usepackage{array,longtable,supertabular,xltabular,tabularray}
+\usepackage{acro}
+\acsetup{list/template=supertabular,pages/display=all}
+\DeclareAcronym{nasa}{short=NASA,long=National Aeronautics and Space Administration}
+\DeclareAcronym{mp}{short=MP,long=Member of Parliament,long-plural-form=Members of Parliament,short-indefinite=an}
+\DeclareAcronym{ufo}{short=UFO,long=unidentified flying object,long-indefinite=an,extra=seen at night}
+\DeclareAcronym{jpg}{short=JPEG,sort=jpeg,alt=JPG,long=joint photographic experts group,tag=file}
+\DeclareAcronym{png}{short=PNG,long=portable network graphics,tag=file,foreign=Bildformat,foreign-babel=ngerman}
+\DeclareAcronym{cdma}{short=CDMA,long=Code Division Multiple Access,long-plural=es}
+\DeclareAcronym{lox}{short=\emph{LOX},long=Liquid Oxygen,pdfstring=LOX,short-format=\scshape,long-format=\itshape}
+\DeclareAcronym{nad}{short={NAD\textsuperscript{+}},short-plural=,long=Nicotinamide Adenine Dinucleotide,sort=NAD}
+\DeclareAcronym{unused}{short=UNU,long=never used}
+\DeclareAcronym{once}{short=ONE,long=used only once,single={the single form}}
+\DeclareAcronym{both}{short=BTH,long=both,uselist={nasa,ufo}}
+\begin{document}
+\tableofcontents\listoffigures
+\chapter{One}\ac{nasa} \ac{ufo}\newpage\ac{nasa} \ac{jpg}\newpage\ac{jpg} \ac{png}\newpage \ac{png}\ac{jpg}\newpage\ac{jpg}
+\chapter{Two}\ac{nasa} \ac{jpg} \ac{lox}\begin{figure}\ac{cdma}\caption{A \ac{cdma}}\end{figure}\ac{cdma}
+\newpage\ac{ufo}
+\printacronyms
+\end{document}
