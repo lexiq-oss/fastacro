@@ -54,7 +54,7 @@ body:
     id: version
     attributes:
       label: fastacro version
-      description: The .log file has a line that starts with "Package: fastacro".
+      description: 'The .log file has a line that starts with "Package: fastacro".'
       placeholder: 2026-12-28 v1.0.0
     validations:
       required: true
