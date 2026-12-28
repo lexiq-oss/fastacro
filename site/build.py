@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Put the website together. Usage: python3 site/build.py OUTPUT_DIR"""
-import html, json, pathlib, re, shutil, sys
+import hashlib, html, json, pathlib, re, shutil, sys
 
 site = pathlib.Path(__file__).resolve().parent
 root, out = site.parent, pathlib.Path(sys.argv[1])
@@ -30,5 +30,8 @@ def icon(match):
 page = re.sub(r"\{\{icon:([\w-]+)\}\}", icon, (out / "index.html").read_text())
 for name, code in json.loads((site / "examples" / "code.json").read_text()).items():
     page = page.replace("{{%s}}" % name, colour(code))
+# Change the address with the content, so caches never mix old and new files
+for name in ("style.css", "script.js", "social.png"):
+    page = page.replace(name, f"{name}?v={hashlib.sha256((out / name).read_bytes()).hexdigest()[:8]}")
 assert "{{" not in page
 (out / "index.html").write_text(page)
