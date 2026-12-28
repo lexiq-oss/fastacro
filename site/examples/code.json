@@ -1,0 +1,7 @@
+{
+ "first": "\\DeclareAcronym{mri}{\n  short = MRI ,\n  long = magnetic resonance imaging\n}\n\nWe used \\ac{mri} at both sites. The\n\\ac{mri} data took a week to clean.",
+ "plural": "\\DeclareAcronym{mp}{\n  short = MP ,\n  long = Member of Parliament ,\n  long-plural-form = Members of Parliament ,\n  short-indefinite = an\n}\n\n\\Acp{mp} vote on Monday.\n\\Iac{mp} may abstain, but most\n\\acp{mp} do not.",
+ "cite": "\\acsetup{cite/group = true}\n\\DeclareAcronym{ode}{\n  short = ODE ,\n  long = ordinary differential equation ,\n  cite = {[ch.~2]{hairer}}\n}\n\nEach \\ac{ode} has one solution. We solve\nthe \\ac{ode} with a fixed step.",
+ "footnote": "\\acsetup{first-style = footnote}\n\\DeclareAcronym{lidar}{\n  short = LiDAR ,\n  long = light detection and ranging\n}\n\nThe car carries two \\ac{lidar} units.\nEach \\ac{lidar} unit scans the road.",
+ "list": "\\acsetup{pages/display = all}\n\\DeclareAcronym{gpu}{short = GPU, long = graphics processing unit}\n\\DeclareAcronym{cnn}{short = CNN, long = convolutional network}\n\\DeclareAcronym{api}{short = API, long = application interface}\n\n\\ac{gpu} \\ac{cnn} \\newpage \\ac{cnn} \\ac{api}\n\\printacronyms"
+}
