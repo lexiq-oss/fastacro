@@ -1,0 +1,2455 @@
+% ---------------------------------------------------------------------------
+% fastacro -- fast acronyms for LaTeX, with the user interface of acro v3
+%
+% Copyright (c) 2026 Lexiq
+% https://fastacro.lexiq.app    https://github.com/lexiq-oss/fastacro
+%
+% Released under the Lexiq Attribution License 1.0, see the file LICENSE.
+% Personal, academic and research use is free, with no credit needed.
+% Professional use and reuse of this code need a credit to fastacro by Lexiq.
+%
+% fastacro is an independent implementation. It is not affiliated with the acro
+% package by Clemens Niederberger, whose documented interface it follows.
+% ---------------------------------------------------------------------------
+\NeedsTeXFormat{LaTeX2e}[2022-06-01]
+\DeclareCurrentRelease{v3}{2022-04-01} % so that [=v3], as used with acro, works
+\ProvidesExplPackage {fastacro} {2026-12-28} {1.0.0}
+  {Fast acronyms with the interface of acro}
+
+\RequirePackage {etoolbox}
+\RequirePackage {translations}
+
+% How the data is stored
+% ----------------------
+% Everything is a control sequence, so every lookup takes constant time:
+%   fa/p/<property>/<id>   value of a property, wrapped in \exp_not:n
+%   fa/x/<property>        the property exists
+%   fa/a/<property>        the property it falls back to when it is not set
+%   fa/e/<property>        its default text (endings and articles)
+%   fa/b/<property>        it is boolean
+%   fa/s/<property>        it is static, that is, it is kept in the aux file
+%   fa/d/<property>        it has a display switch
+%   fa/c/<id>, fa/l/<id>   uses since the last flush, previous id in that chain
+%   fa/n/<id>              uses in the previous run
+%   fa/n/<barrier>/<id>    uses between two barriers in the previous run
+%   fa/pg/<id>             pages in the previous run
+% Fallbacks are followed when a value is read. They are never copied, which
+% keeps a declaration down to the properties the author really wrote.
+
+% ---------------------------------------------------------------------------
+% messages
+\msg_new:nnn {fastacro} {conflict}
+  { The~package~`#1'~is~loaded~as~well.~Remove~it,~fastacro~replaces~it. }
+\msg_new:nnn {fastacro} {undefined}
+  { Acronym~`#1'~is~not~defined~\msg_line_context:.~Check~the~spelling. }
+\msg_new:nnn {fastacro} {defined}
+  { Acronym~`#1'~is~already~defined~\msg_line_context:. }
+\msg_new:nnn {fastacro} {mandatory}
+  { Acronym~`#1'~needs~the~property~`#2'~\msg_line_context:. }
+\msg_new:nnn {fastacro} {unknown-property}
+  {
+    There~is~no~property~`#1'~\msg_line_context:.\\
+    Check~the~spelling~or~declare~it~with~\token_to_str:N \DeclareAcroProperty.
+  }
+\msg_new:nnn {fastacro} {value-required}
+  { Property~`#2'~of~acronym~`#1'~needs~a~value~\msg_line_context:. }
+\msg_new:nnn {fastacro} {preset}
+  { Preset~`#1'~is~#2~\msg_line_context:. }
+\msg_new:nnn {fastacro} {template}
+  { The~#2~template~`#1'~is~#3~\msg_line_context:. }
+\msg_new:nnn {fastacro} {command-defined}
+  { The~command~#1~is~already~defined~\msg_line_context:. }
+\msg_new:nnn {fastacro} {package-needed}
+  { The~template~`#1'~needs~the~package~`#2'. }
+\msg_new:nnn {fastacro} {style-missing}
+  { There~is~no~style~file~`acro.style.#1.code.tex'. }
+\msg_new:nnn {fastacro} {no-page-range}
+  { The~list~template~`#1'~cannot~show~page~ranges. }
+\msg_new:nnn {fastacro} {threshold}
+  { `pages/seq/threshold'~must~be~at~least~3. }
+\msg_new:nnn {fastacro} {barriers}
+  { \token_to_str:N \acbarrier \c_space_tl needs~`barriers/use~=~true'. }
+\msg_new:nnn {fastacro} {local-links}
+  {
+    With~`make-links'~and~barriers,~also~set~`barriers/single~=~true'~so~that~
+    every~link~target~is~unique.
+  }
+\msg_new:nnn {fastacro} {patch}
+  { Could~not~patch~`#1'.~Acronyms~in~it~may~count~as~used~too~early. }
+\msg_new:nnn {fastacro} {translation-value}
+  { The~translation~`#1'~needs~a~value. }
+\msg_new:nnn {fastacro} {rerun}
+  { Acronym~data~has~changed.~Run~LaTeX~again. }
+\msg_new:nnn {fastacro} {pdf-template}
+  { There~is~no~pdfstring~template~`#1'. }
+
+\clist_map_inline:nn { acro , acronym }
+  {
+    \@ifpackageloaded {#1}
+      { \msg_critical:nnn {fastacro} {conflict} {#1} }
+      {
+        \hook_gput_code:nnn {package/#1/before} {fastacro}
+          { \msg_error:nnn {fastacro} {conflict} {#1} }
+      }
+  }
+
+% ---------------------------------------------------------------------------
+% variables
+\tl_new:N   \AcronymID
+\tl_new:N   \AcronymTable
+\tl_new:N   \AcroTemplateName
+\tl_new:N   \AcroTemplateType
+\seq_new:N  \g__fastacro_ids_seq
+\seq_new:N  \g__fastacro_props_seq
+\seq_new:N  \g__fastacro_mandatory_seq
+\seq_new:N  \g__fastacro_static_seq
+\seq_new:N  \l__fastacro_list_seq
+\seq_new:N  \l__fastacro_tmp_seq
+\seq_new:N  \l__fastacro_endings_seq
+\seq_new:N  \l__fastacro_articles_seq
+\clist_new:N \l__fastacro_tmp_clist
+\tl_new:N   \l__fastacro_code_tl
+\tl_new:N   \l__fastacro_opts_tl
+\tl_new:N   \l__fastacro_front_tl
+\tl_new:N   \l__fastacro_value_tl
+\tl_new:N   \l__fastacro_format_tl
+\tl_new:N   \l__fastacro_name_tl
+\tl_new:N   \l__fastacro_tmp_tl
+\tl_new:N   \l__fastacro_ending_tl
+\tl_new:N   \l__fastacro_article_tl
+\tl_new:N   \l__fastacro_trail_tl
+\tl_new:N   \l__fastacro_trail_check_tl
+\tl_new:N   \g__fastacro_trail_all_tl
+\tl_new:N   \g__fastacro_chain_tl
+\tl_new:N   \g__fastacro_read_tl
+\tl_new:N   \l__fastacro_begin_tl
+\tl_new:N   \l__fastacro_end_tl
+\tl_new:N   \l__fastacro_rows_tl
+\bool_new:N \l__fastacro_star_bool
+\bool_new:N \l__fastacro_full_bool
+\bool_new:N \l__fastacro_article_bool
+\bool_new:N \l__fastacro_upper_bool
+\bool_new:N \l__fastacro_mark_bool
+\bool_new:N \l__fastacro_list_bool
+\bool_new:N \l__fastacro_collect_bool
+\bool_new:N \l__fastacro_keep_bool
+\bool_new:N \l__fastacro_only_first_bool
+\bool_new:N \l__fastacro_accsupp_bool
+\bool_new:N \l__fastacro_hyper_bool
+\bool_new:N \g__fastacro_cited_bool
+\bool_new:N \g__fastacro_gobble_bool
+\bool_new:N \g__fastacro_synced_bool
+\bool_new:N \g__fastacro_rerun_bool
+\bool_new:N \g__fastacro_check_uses_bool
+\bool_new:N \g__fastacro_check_pages_bool
+\bool_new:N \g__fastacro_defaults_bool
+\int_new:N  \g__fastacro_barrier_int
+\int_new:N  \l__fastacro_nest_int
+\int_new:N  \l__fastacro_min_int
+\int_new:N  \l__fastacro_run_int
+\int_new:N  \l__fastacro_last_int
+\int_new:N  \l__fastacro_threshold_int
+\bool_set_true:N \l__fastacro_mark_bool
+\int_gset:Nn \g__fastacro_barrier_int {1}
+\tl_const:Nn \c__fastacro_true_tl  { \exp_not:n {true} }
+\tl_const:Nn \c__fastacro_false_tl { \exp_not:n {false} }
+
+\cs_generate_variant:Nn \tl_build_put_right:Nn { Ne }
+\cs_generate_variant:Nn \text_titlecase_first:n { e }
+\cs_generate_variant:Nn \keys_set:nn { nV }
+
+% ---------------------------------------------------------------------------
+% ids
+\bool_new:N \g__fastacro_case_bool
+\cs_new:Npn \__fastacro_id:n #1
+  {
+    \if_meaning:w \g__fastacro_case_bool \c_true_bool
+      \tl_to_str:n {#1}
+    \else:
+      \str_lowercase:n {#1}
+    \fi:
+  }
+% #1: a function that takes an id, #2: id as typed
+\cs_new:Npn \__fastacro_with_id:Nn #1#2
+  { \exp_args:Ne #1 { \__fastacro_id:n {#2} } }
+
+\prg_new_conditional:Npnn \__fastacro_if_defined:n #1 { T , F , TF }
+  {
+    \if_cs_exist:w fa/p/id/#1 \cs_end:
+      \prg_return_true: \else: \prg_return_false: \fi:
+  }
+
+% ---------------------------------------------------------------------------
+% properties: read
+\cs_new:Npn \__fastacro_if_cs:nTF #1
+  {
+    \if_cs_exist:w #1 \cs_end:
+      \exp_after:wN \use_i:nn
+    \else:
+      \exp_after:wN \use_ii:nn
+    \fi:
+  }
+% \__fastacro_if_set:nnTF {id} {property}: follows fallbacks, obeys the switch
+\cs_new:Npn \__fastacro_if_set:nnTF #1#2
+  {
+    \__fastacro_if_cs:nTF {fa/d/#2}
+      {
+        \bool_if:cTF
+          { l__fastacro_ \bool_if:NT \l__fastacro_list_bool {list_} show_#2_bool }
+          { \__fastacro_if_stored:nnTF {#1} {#2} }
+          { \use_ii:nn }
+      }
+      { \__fastacro_if_stored:nnTF {#1} {#2} }
+  }
+\cs_new:Npn \__fastacro_if_set:nnT #1#2#3 { \__fastacro_if_set:nnTF {#1} {#2} {#3} { } }
+\cs_new:Npn \__fastacro_if_set:nnF #1#2   { \__fastacro_if_set:nnTF {#1} {#2} { } }
+\cs_generate_variant:Nn \__fastacro_if_set:nnTF { V }
+\cs_generate_variant:Nn \__fastacro_if_set:nnT  { V }
+\cs_generate_variant:Nn \__fastacro_if_set:nnF  { V }
+\prg_new_conditional:Npnn \__fastacro_test_set:nn #1#2 { p }
+  {
+    \__fastacro_if_set:nnTF {#1} {#2}
+      { \prg_return_true: } { \prg_return_false: }
+  }
+
+\cs_new:Npn \__fastacro_if_stored:nnTF #1#2
+  {
+    \__fastacro_if_cs:nTF {fa/p/#2/#1}
+      { \use_i:nn }
+      {
+        \__fastacro_if_fallback:nnTF {#1} {#2}
+          { \use_i:nn }
+          { \__fastacro_if_cs:nTF {fa/e/#2} }
+      }
+  }
+\cs_new:Npn \__fastacro_if_fallback:nnTF #1#2
+  {
+    \__fastacro_if_cs:nTF {fa/a/#2}
+      { \exp_args:Nnf \__fastacro_if_stored:nnTF {#1} { \use:c {fa/a/#2} } }
+      { \use_ii:nn }
+  }
+
+% value of a property, empty if it is not set
+\cs_new:Npn \__fastacro_get:nn #1#2
+  {
+    \__fastacro_if_cs:nTF {fa/p/#2/#1}
+      { \use:c {fa/p/#2/#1} }
+      {
+        \__fastacro_if_fallback:nnTF {#1} {#2}
+          { \exp_args:Nnf \__fastacro_get:nn {#1} { \use:c {fa/a/#2} } }
+          { \__fastacro_if_cs:nTF {fa/e/#2} { \use:c {fa/e/#2} } { } }
+      }
+  }
+\cs_new_protected:Npn \__fastacro_get:nnN #1#2#3
+  { \tl_set:Nx #3 { \__fastacro_get:nn {#1} {#2} } }
+
+\cs_new:Npn \__fastacro_if_true:nnTF #1#2
+  {
+    \__fastacro_if_cs:nTF {fa/b/#2}
+    {
+      \__fastacro_if_set:nnTF {#1} {#2}
+        { \str_if_eq:eeTF { \__fastacro_get:nn {#1} {#2} } {true} }
+        { \use_ii:nn }
+    }
+    { \use_ii:nn }
+  }
+
+% has the acronym been used? kept as short as possible, every \ac asks this
+\prg_new_conditional:Npnn \__fastacro_if_used:n #1 { p , T , F , TF }
+  {
+    \exp_after:wN \if_meaning:w \cs:w fa/p/used/#1 \cs_end: \c__fastacro_true_tl
+      \prg_return_true: \else: \prg_return_false: \fi:
+  }
+\prg_new_conditional:Npnn \__fastacro_if_first:n #1 { p , T , F , TF }
+  {
+    \if_meaning:w \l__fastacro_full_bool \c_true_bool
+      \prg_return_true:
+    \else:
+      \exp_after:wN \if_meaning:w \cs:w fa/p/used/#1 \cs_end: \c__fastacro_true_tl
+        \prg_return_false: \else: \prg_return_true: \fi:
+    \fi:
+  }
+\prg_generate_conditional_variant:Nnn \__fastacro_if_first:n { V } { T , F , TF }
+
+% ---------------------------------------------------------------------------
+% properties: write
+\cs_new_protected:Npn \__fastacro_store:nnn #1#2#3
+  { \cs_gset_nopar:cpx {fa/p/#2/#1} { \exp_not:n { \exp_not:n {#3} } } }
+\cs_generate_variant:Nn \__fastacro_store:nnn { nnv , nnV , nne }
+
+\cs_new_protected:Npn \__fastacro_set:nnn #1#2#3
+  {
+    \if_cs_exist:w fa/x/#2 \cs_end:
+      \if_cs_exist:w fa/b/#2 \cs_end:
+        \str_case_e:nnTF { \str_lowercase:n {#3} } { { } { } {true} { } }
+          { \cs_gset_eq:cN {fa/p/#2/#1} \c__fastacro_true_tl }
+          { \cs_gset_eq:cN {fa/p/#2/#1} \c__fastacro_false_tl }
+      \else:
+        \cs_gset_nopar:cpx {fa/p/#2/#1} { \exp_not:n { \exp_not:n {#3} } }
+        \if_cs_exist:w fa/s/#2 \cs_end:
+          \seq_gput_right:Nn \g__fastacro_static_seq { {#1} {#2} }
+        \fi:
+      \fi:
+    \else:
+      \msg_error:nnn {fastacro} {unknown-property} {#2}
+    \fi:
+  }
+\cs_new_protected:Npn \__fastacro_set:nn #1#2
+  {
+    \cs_if_exist:cTF {fa/b/#2}
+      { \__fastacro_set:nnn {#1} {#2} {true} }
+      {
+        \cs_if_exist:cTF {fa/x/#2}
+          { \msg_error:nnnn {fastacro} {value-required} {#1} {#2} }
+          { \msg_error:nnn {fastacro} {unknown-property} {#2} }
+      }
+  }
+\cs_new_protected:Npn \__fastacro_set_all:nn #1#2
+  {
+    \keyval_parse:nnn
+      { \__fastacro_set:nn {#1} }
+      { \__fastacro_set:nnn {#1} }
+      {#2}
+  }
+\cs_generate_variant:Nn \__fastacro_set_all:nn { nv }
+
+% ---------------------------------------------------------------------------
+% properties: declare
+% #1: flags out of * ? ! | >   #2: name
+\cs_new_protected:Npn \__fastacro_property:nn #1#2
+  {
+    \cs_if_exist:cF {fa/x/#2}
+      {
+        \seq_gput_right:Ne \g__fastacro_props_seq { \tl_to_str:n {#2} }
+        \cs_gset_nopar:cpn {fa/x/#2} { }
+        \tl_map_inline:nn {#1}
+          {
+            \str_case:nn {##1}
+              {
+                ? { \cs_gset_nopar:cpn {fa/b/#2} { } }
+                ! { \seq_gput_right:Nn \g__fastacro_mandatory_seq {#2} }
+                | { \cs_gset_nopar:cpn {fa/s/#2} { } }
+                > {
+                    \cs_gset_nopar:cpn {fa/d/#2} { }
+                    \bool_new:c {l__fastacro_show_#2_bool}
+                    \bool_new:c {l__fastacro_list_show_#2_bool}
+                    \keys_define:nn {fastacro}
+                      {
+                        #2/display .bool_set:c = {l__fastacro_show_#2_bool} ,
+                        #2/display .initial:n = true ,
+                      }
+                    \keys_define:nn {fastacro/list}
+                      {
+                        #2/display .bool_set:c = {l__fastacro_list_show_#2_bool} ,
+                        #2/display .initial:n = true ,
+                      }
+                  }
+              }
+          }
+      }
+  }
+\cs_new_protected:Npn \__fastacro_alias:nn #1#2
+  {
+    \cs_if_exist:cF {fa/a/#1}
+      { \cs_gset_nopar:cpn {fa/a/#1} {#2} }
+  }
+
+\cs_set_protected:Npn \__fastacro_tmp:w #1#2#3
+  {
+    \NewDocumentCommand #1 { s t? t! t| t> m #2 }
+      {
+        \exp_args:Ne \__fastacro_property:nn
+          {
+            \IfBooleanT {##2} {?} \IfBooleanT {##3} {!}
+            \IfBooleanT {##4} {|} \IfBooleanT {##5} {>}
+          }
+          {##6}
+        #3
+      }
+  }
+\__fastacro_tmp:w \DeclareAcroProperty { } { }
+\__fastacro_tmp:w \DeclareAcroPropertyAlias {m} { \__fastacro_alias:nn {#6} {#7} }
+\cs_new_protected:Npn \MakeAcroPropertyAlias #1#2 { \__fastacro_alias:nn {#1} {#2} }
+
+% families of properties that carry endings and articles
+\seq_new:N \g__fastacro_short_seq
+\seq_new:N \g__fastacro_long_seq
+\cs_new_protected:Npn \__fastacro_family:nn #1#2
+  {
+    \clist_map_inline:nn {#2}
+      {
+        \seq_gput_right:cn {g__fastacro_#1_seq} {##1}
+        \cs_gset_nopar:cpn {fa/#1/##1} { }
+      }
+  }
+\cs_new_protected:Npn \AcroMap #1#2
+  { \seq_map_inline:cn {g__fastacro_#1_seq} {#2} }
+
+\clist_map_inline:nn
+  {
+    {!}{id} , {?}{used} , {|}{usage} , {|}{pages} , {|}{barriers} , {}{label} ,
+    {!}{short} , {}{alt} , {!}{long} , {}{uselist} , {}{preset} , {}{sort} ,
+    {}{index} , {?}{no-index} , {}{index-sort} , {}{index-cmd} , {}{tag} ,
+    {}{cite} , {}{before-citation} , {}{pdfstring} , {}{pdfcomment} ,
+    {>}{foreign} , {}{foreign-babel} , {}{foreign-locale} , {}{single} ,
+    {}{list} , {}{first-long} , {}{extra} , {}{post} , {}{long-post} ,
+    {}{first-style} , {}{subsequent-style} , {}{single-style} , {}{format} ,
+    {}{short-format} , {}{alt-format} , {}{long-format} ,
+    {}{first-long-format} , {}{foreign-format} , {}{list-format} ,
+    {}{extra-format} , {}{short-acc} , {}{alt-acc} , {}{long-acc} ,
+    {}{foreign-acc} , {}{single-acc} , {}{extra-acc} , {}{list-acc}
+  }
+  { \__fastacro_property:nn #1 }
+\clist_map_inline:nn
+  {
+    {sort}{short} , {index-sort}{sort} , {pdfstring}{short} , {list}{long} ,
+    {first-long}{long} , {short-format}{format} , {long-format}{format} ,
+    {first-long-format}{long-format} , {short-acc}{short} , {alt-acc}{alt} ,
+    {long-acc}{long} , {foreign-acc}{foreign} , {single-acc}{single} ,
+    {extra-acc}{extra} , {list-acc}{list}
+  }
+  { \__fastacro_alias:nn #1 }
+\__fastacro_family:nn {short} { short , alt , short-acc , alt-acc }
+\__fastacro_family:nn {long}
+  {
+    long , foreign , single , extra , list ,
+    long-acc , foreign-acc , single-acc , extra-acc , list-acc
+  }
+
+% presets
+\cs_new_protected:Npn \DeclareAcroPreset #1#2 { \tl_gset:cn {g__fastacro_preset_#1_tl} {#2} }
+\cs_new_protected:Npn \NewAcroPreset #1#2
+  {
+    \tl_if_exist:cTF {g__fastacro_preset_#1_tl}
+      { \msg_error:nnnn {fastacro} {preset} {#1} {already~defined} }
+      { \DeclareAcroPreset {#1} {#2} }
+  }
+\cs_new_protected:Npn \RenewAcroPreset #1#2
+  {
+    \tl_if_exist:cTF {g__fastacro_preset_#1_tl}
+      { \DeclareAcroPreset {#1} {#2} }
+      { \msg_error:nnnn {fastacro} {preset} {#1} {not~defined} }
+  }
+
+% endings and articles
+\cs_new_protected:Npn \DeclareAcroEnding #1#2#3
+  {
+    \seq_put_right:Nn \l__fastacro_endings_seq {#1}
+    \cs_new_protected:cpn {acro#1}
+      { \tl_if_empty:NT \l__fastacro_ending_tl { \tl_set:Nn \l__fastacro_ending_tl {#1} } }
+    \__fastacro_property:nn { } {#1}
+    \__fastacro_property:nn { } {#1-form}
+    \AcroMap {short} { \__fastacro_ending:nnnn {##1} {#1} {short} {#2} }
+    \AcroMap {long}
+      {
+        \__fastacro_ending:nnnn {##1} {#1} {long} {#3}
+        \__fastacro_alias:nn {##1-#1-form} {#1-form}
+      }
+    \keys_define:nn {fastacro}
+      {
+        short-#1-ending .code:n = \__fastacro_default:nnn {short} {#1} {##1} ,
+        long-#1-ending  .code:n = \__fastacro_default:nnn {long}  {#1} {##1} ,
+      }
+  }
+% #1: property, #2: ending, #3: family, #4: default
+\cs_new_protected:Npn \__fastacro_ending:nnnn #1#2#3#4
+  {
+    \__fastacro_property:nn { } {#1-#2}
+    \__fastacro_property:nn { } {#1-#2-form}
+    \cs_gset_nopar:cpx {fa/a/#1-#2} { #3 = #2 }
+    \cs_gset_nopar:cpx {fa/a/#3 = #2} {#2}
+    \cs_gset_nopar:cpn {fa/e/#1-#2} { \exp_not:n {#4} }
+    \cs_gset_nopar:cpn {fa/e/#3 = #2} { \exp_not:n {#4} }
+  }
+% A default that is changed with \acsetup only counts for later declarations,
+% so the acronyms declared after the change get their own copy.
+\cs_new_protected:Npn \__fastacro_default:nnn #1#2#3
+  {
+    \bool_gset_true:N \g__fastacro_defaults_bool
+    \tl_gset:cn {g__fastacro_default_#1_#2_tl} {#3}
+  }
+\cs_new_protected:Npn \__fastacro_defaults:n #1
+  {
+    \seq_map_inline:Nn \l__fastacro_endings_seq
+      {
+        \clist_map_inline:nn { short , long }
+          {
+            \tl_if_exist:cT {g__fastacro_default_####1_##1_tl}
+              {
+                \cs_if_exist:cF {fa/p/##1/#1}
+                  {
+                    \__fastacro_store:nnv {#1} { ####1 = ##1 }
+                      {g__fastacro_default_####1_##1_tl}
+                  }
+              }
+          }
+      }
+    \seq_map_inline:Nn \l__fastacro_articles_seq
+      {
+        \cs_if_exist:cF {fa/p/##1/#1}
+          { \__fastacro_store:nnv {#1} {##1} {g__fastacro_default_article_##1_tl} }
+      }
+  }
+
+\cs_new_protected:Npn \DeclareAcroArticle #1#2
+  {
+    \seq_put_right:Nn \l__fastacro_articles_seq {#1}
+    \cs_new_protected:cpn {acro#1}
+      {
+        \bool_if:NF \l__fastacro_article_bool
+          {
+            \bool_set_true:N \l__fastacro_article_bool
+            \tl_set:Nn \l__fastacro_article_tl {#1}
+          }
+      }
+    \__fastacro_property:nn { } {#1}
+    \cs_gset_nopar:cpn {fa/e/#1} { \exp_not:n {#2} }
+    \tl_gset:cn {g__fastacro_default_article_#1_tl} {#2}
+    \clist_map_inline:nn { short , long }
+      {
+        \AcroMap {##1}
+          {
+            \__fastacro_property:nn { } {####1-#1}
+            \__fastacro_alias:nn {####1-#1} {#1}
+          }
+      }
+    \keys_define:nn {fastacro}
+      { #1 .code:n = \__fastacro_default:nnn {article} {#1} {##1} }
+  }
+
+% ---------------------------------------------------------------------------
+% declaring acronyms
+\bool_new:N \g__fastacro_id_as_short_bool
+\cs_new_protected:Npn \DeclareAcronym #1#2
+  { \__fastacro_with_id:Nn \__fastacro_declare:nn {#1} {#2} }
+\@onlypreamble \DeclareAcronym
+\cs_new_protected:Npn \__fastacro_declare:nn #1#2
+  {
+    \__fastacro_if_defined:nTF {#1}
+      { \msg_error:nnn {fastacro} {defined} {#1} }
+      {
+        \seq_gput_right:Nn \g__fastacro_ids_seq {#1}
+        \cs_gset_nopar:cpn {fa/p/id/#1} { \exp_not:n {#1} }
+        \cs_gset_eq:cN {fa/p/used/#1} \c__fastacro_false_tl
+        \__fastacro_set_all:nn {#1} {#2}
+        \cs_if_exist:cT {fa/p/preset/#1}
+          {
+            \__fastacro_set_all:nv {#1}
+              { g__fastacro_preset_ \__fastacro_get:nn {#1} {preset} _tl }
+          }
+        \bool_if:NT \g__fastacro_id_as_short_bool
+          {
+            \cs_if_exist:cF {fa/p/short/#1}
+              { \__fastacro_store:nnn {#1} {short} {#1} }
+          }
+        \bool_if:NT \g__fastacro_defaults_bool { \__fastacro_defaults:n {#1} }
+        \seq_map_inline:Nn \g__fastacro_mandatory_seq
+          {
+            \cs_if_exist:cF {fa/p/##1/#1}
+              { \msg_error:nnnn {fastacro} {mandatory} {#1} {##1} }
+          }
+      }
+  }
+
+% ---------------------------------------------------------------------------
+% using acronyms
+% The ids used since the last flush form a linked list, so that marking and
+% flushing never search or copy a list.
+\cs_new_protected:Npn \__fastacro_use:n #1
+  {
+    \if_meaning:w \l__fastacro_mark_bool \c_true_bool
+      \cs_gset_eq:cN {fa/p/used/#1} \c__fastacro_true_tl
+      \if_cs_exist:w fa/c/#1 \cs_end: \else:
+        \cs_gset_eq:cN {fa/l/#1} \g__fastacro_chain_tl
+        \cs_gset_nopar:Npn \g__fastacro_chain_tl {#1}
+        \cs_gset_nopar:cpn {fa/c/#1} {0}
+      \fi:
+      \cs_gset_nopar:cpx {fa/c/#1}
+        { \int_eval:n { \cs:w fa/c/#1 \cs_end: + 1 } }
+    \fi:
+  }
+\cs_new_protected:Npn \__fastacro_flush:
+  {
+    \tl_if_empty:NF \g__fastacro_chain_tl
+      {
+        \exp_args:NV \__fastacro_flush:n \g__fastacro_chain_tl
+        \__fastacro_flush:
+      }
+  }
+\cs_new_protected:Npn \__fastacro_flush:n #1
+  {
+    \__fastacro_aux:x
+      {
+        \token_to_str:N \fastacro@u {#1}
+        { \int_use:N \g__fastacro_barrier_int } { \use:c {fa/c/#1} }
+      }
+    \tl_gset_eq:Nc \g__fastacro_chain_tl {fa/l/#1}
+    \cs_undefine:c {fa/c/#1}
+    \cs_undefine:c {fa/l/#1}
+  }
+\cs_new_protected:Npn \__fastacro_aux:x #1
+  { \legacy_if:nT {@filesw} { \iow_now:Nx \@auxout {#1} } }
+
+\cs_new_protected:Npn \__fastacro_reset:n #1
+  { \cs_gset_eq:cN {fa/p/used/#1} \c__fastacro_false_tl }
+
+\cs_new_protected:Npn \__fastacro_each:Nn #1#2
+  {
+    \clist_map_inline:nn {#2}
+      {
+        \__fastacro_with_id:Nn \__fastacro_if_defined:nTF {##1}
+          { \__fastacro_with_id:Nn #1 {##1} }
+          { \msg_error:nnn {fastacro} {undefined} {##1} }
+      }
+  }
+\cs_new_protected:Npn \acuse #1   { \__fastacro_each:Nn \__fastacro_use:n {#1} }
+\cs_new_protected:Npn \acreset #1 { \__fastacro_each:Nn \__fastacro_reset:n {#1} }
+\cs_new_protected:Npn \acuseall
+  { \seq_map_function:NN \g__fastacro_ids_seq \__fastacro_use:n }
+\cs_new_protected:Npn \acresetall
+  { \seq_map_function:NN \g__fastacro_ids_seq \__fastacro_reset:n }
+\cs_new_protected:Npn \acswitchoff { \bool_set_false:N \l__fastacro_mark_bool }
+\cs_new_protected:Npn \acswitchon  { \bool_set_true:N  \l__fastacro_mark_bool }
+\cs_new_eq:NN \acrodonotuse \acswitchoff
+\cs_new_protected:Npn \acbarrier
+  {
+    \__fastacro_flush:
+    \int_gincr:N \g__fastacro_barrier_int
+    \bool_if:NT \l__fastacro_barriers_reset_bool { \acresetall }
+    \bool_if:NF \l__fastacro_barriers_bool { \msg_warning:nn {fastacro} {barriers} }
+  }
+
+% `uselist': used as soon as all acronyms in the list are used
+\cs_new_protected:Npn \__fastacro_uselist:n #1
+  {
+    \bool_set_true:N \l__fastacro_keep_bool
+    \exp_args:Ne \clist_map_inline:nn { \__fastacro_get:nn {#1} {uselist} }
+      {
+        \__fastacro_with_id:Nn \__fastacro_if_used:nF {##1}
+          { \bool_set_false:N \l__fastacro_keep_bool \clist_map_break: }
+      }
+    \bool_if:NT \l__fastacro_keep_bool { \__fastacro_use:n {#1} }
+  }
+
+% usage in the previous run
+\cs_new:Npn \__fastacro_usage:n #1
+  {
+    \bool_if:NTF \l__fastacro_usage_local_bool
+      { \__fastacro_barrier_usage:n }
+      {
+        \bool_if:NTF \l__fastacro_list_local_bool
+          { \bool_if:NTF \l__fastacro_list_bool { \__fastacro_barrier_usage:n } { \__fastacro_total_usage:n } }
+          { \__fastacro_total_usage:n }
+      }
+      {#1}
+  }
+\cs_new:Npn \__fastacro_total_usage:n #1 { \__fastacro_count:n {n/#1} }
+\cs_new:Npn \__fastacro_barrier_usage:n #1
+  { \__fastacro_count:n { n/ \int_use:N \g__fastacro_barrier_int /#1 } }
+\prg_new_conditional:Npnn \__fastacro_if_single:n #1 { p , T , F , TF }
+  {
+    \int_compare:nNnTF { \__fastacro_usage:n {#1} } > \l__fastacro_min_int
+      { \prg_return_false: } { \prg_return_true: }
+  }
+
+% ---------------------------------------------------------------------------
+% aux file
+\cs_new_protected:Npn \fastacro@done { \bool_gset_true:N \g__fastacro_synced_bool }
+\cs_new_protected:Npn \fastacro@u #1
+  { \exp_args:Ne \__fastacro_read_use:nnn { \tl_to_str:n {#1} } }
+\cs_new_protected:Npn \__fastacro_read_use:nnn #1#2#3
+  {
+    \__fastacro_read_add:nn {fa/\g__fastacro_read_tl n/#1} {#3}
+    \__fastacro_read_add:nn {fa/\g__fastacro_read_tl n/#2/#1} {#3}
+    \cs_gset_nopar:cpx {fa/\g__fastacro_read_tl y/#1}
+      {
+        \cs_if_exist:cT {fa/\g__fastacro_read_tl y/#1} { \use:c {fa/\g__fastacro_read_tl y/#1} , }
+        #2 : #3
+      }
+  }
+\cs_new_protected:Npn \__fastacro_read_add:nn #1#2
+  {
+    \cs_gset_nopar:cpx {#1}
+      { \int_eval:n { \cs_if_exist:cT {#1} { \use:c {#1} + } #2 } }
+  }
+\cs_new_protected:Npn \fastacro@p #1
+  { \exp_args:Ne \__fastacro_read_page:nnnn { \tl_to_str:n {#1} } }
+% records arrive in page order, so a repeated page directly follows its twin
+\cs_new_protected:Npn \__fastacro_read_page:nnnn #1#2#3#4
+  {
+    \str_if_eq:eeF
+      { \cs_if_exist:cT {fa/\g__fastacro_read_tl z/#1} { \use:c {fa/\g__fastacro_read_tl z/#1} } }
+      {#2/#3}
+      {
+        \cs_gset_nopar:cpn {fa/\g__fastacro_read_tl z/#1} {#2/#3}
+        \cs_gset_nopar:cpx {fa/\g__fastacro_read_tl pg/#1}
+          {
+            \cs_if_exist:cT {fa/\g__fastacro_read_tl pg/#1}
+              { \exp_not:v {fa/\g__fastacro_read_tl pg/#1} }
+            \exp_not:n { { {#2} {#3} {#4} } }
+          }
+      }
+  }
+\cs_new_protected:Npn \fastacro@s #1#2#3
+  {
+    \str_if_empty:NT \g__fastacro_read_tl
+      { \exp_args:Ne \__fastacro_store:nnn { \tl_to_str:n {#1} } {#2} {#3} }
+  }
+
+% an aux file left behind by acro must not stop the first run after the switch
+\cs_new_protected:Npn \ACRO #1
+  { \str_if_eq:nnTF {#1} {recordpage} { \use_none:nnnn } { \use_none:n } }
+
+\hook_gput_code:nnn {begindocument} {fastacro}
+  {
+    \legacy_if:nT {@filesw}
+      {
+        \iow_now:Nx \@mainaux
+          {
+            \token_to_str:N \providecommand \token_to_str:N \fastacro@done {}
+            \token_to_str:N \providecommand \token_to_str:N \fastacro@u [3]{}
+            \token_to_str:N \providecommand \token_to_str:N \fastacro@p [4]{}
+            \token_to_str:N \providecommand \token_to_str:N \fastacro@s [3]{}
+          }
+      }
+  }
+\hook_gput_code:nnn {include/after} {fastacro} { \__fastacro_flush: }
+\hook_gput_code:nnn {enddocument/afterlastpage} {fastacro}
+  {
+    \__fastacro_flush:
+    \seq_gremove_duplicates:N \g__fastacro_static_seq
+    \seq_map_inline:Nn \g__fastacro_static_seq { \__fastacro_write_static:nn #1 }
+    \__fastacro_aux:x { \token_to_str:N \fastacro@done }
+    \tl_gset:Nn \g__fastacro_read_tl {new/}
+  }
+\cs_new_protected:Npn \__fastacro_write_static:nn #1#2
+  {
+    \__fastacro_get:nnN {#1} {#2} \l__fastacro_tmp_tl
+    \__fastacro_aux:x
+      { \token_to_str:N \fastacro@s {#1} {#2} { \tl_to_str:N \l__fastacro_tmp_tl } }
+  }
+% LaTeX has just read the new aux file again: compare it with the old one
+\hook_gput_code:nnn {enddocument/info} {fastacro}
+  {
+    \legacy_if:nT {@filesw}
+      {
+        \bool_if:NT \g__fastacro_check_uses_bool
+          { \seq_map_function:NN \g__fastacro_ids_seq \__fastacro_compare_uses:n }
+        \bool_if:NT \g__fastacro_check_pages_bool
+          { \seq_map_function:NN \g__fastacro_ids_seq \__fastacro_compare_pages:n }
+      }
+    \bool_if:NT \g__fastacro_rerun_bool { \msg_warning:nn {fastacro} {rerun} }
+  }
+\cs_new_protected:Npn \__fastacro_compare:nn #1#2
+  {
+    \tl_if_eq:ccF {fa/#1/#2} {fa/new/#1/#2}
+      { \bool_gset_true:N \g__fastacro_rerun_bool \seq_map_break: }
+  }
+% without barriers only this counts: is the number of uses above the minimum?
+\cs_new_protected:Npn \__fastacro_compare_uses:n #1
+  {
+    \bool_if:NTF \l__fastacro_barriers_bool
+      { \__fastacro_compare:nn {y} {#1} }
+      {
+        \int_compare:nNnF
+          { \int_compare:nNnTF { \__fastacro_count:n {n/#1} } > \l__fastacro_min_int {1} {0} }
+          =
+          { \int_compare:nNnTF { \__fastacro_count:n {new/n/#1} } > \l__fastacro_min_int {1} {0} }
+          { \bool_gset_true:N \g__fastacro_rerun_bool \seq_map_break: }
+      }
+  }
+\cs_new:Npn \__fastacro_count:n #1 { \cs_if_exist:cTF {fa/#1} { \use:c {fa/#1} } {0} }
+\cs_new_protected:Npn \__fastacro_compare_pages:n { \__fastacro_compare:nn {pg} }
+\cs_new_protected:Npn \AcroRerun { \bool_gset_true:N \g__fastacro_rerun_bool }
+
+\cs_new_protected:Npn \__fastacro_record_page:n #1
+  {
+    \legacy_if:nT {@filesw}
+      {
+        \use:e
+          {
+            \iow_shipout_x:Nn \exp_not:N \@auxout
+              {
+                \token_to_str:N \fastacro@p {#1}
+                { \exp_not:n { \int_use:N \g_shipout_totalpages_int } }
+                { \int_use:N \g__fastacro_barrier_int }
+                { \exp_not:N \thepage }
+              }
+          }
+      }
+  }
+
+% ---------------------------------------------------------------------------
+% options
+\cs_new_protected:Npn \acsetup #1 { \keys_set:nn {fastacro} {#1} }
+\cs_new_protected:Npn \__fastacro_min:n #1
+  { \int_set:Nn \l__fastacro_min_int {#1} \bool_gset_true:N \g__fastacro_check_uses_bool }
+
+
+\keys_define:nn {fastacro}
+  {
+    use-id-as-short  .bool_gset:N = \g__fastacro_id_as_short_bool ,
+    first-style      .tl_set:N  = \l__fastacro_first_style_tl ,
+    first-style      .initial:n = long-short ,
+    subsequent-style .tl_set:N  = \l__fastacro_subsequent_style_tl ,
+    subsequent-style .initial:n = short ,
+    single-style     .tl_set:N  = \l__fastacro_single_style_tl ,
+    single-style     .initial:n = long ,
+    single           .code:n    =
+      \str_case:nnF {#1}
+        {
+          { }     { \__fastacro_min:n {1} }
+          {true}  { \__fastacro_min:n {1} }
+          {false} { \int_zero:N \l__fastacro_min_int }
+        }
+        { \__fastacro_min:n {#1} } ,
+    minimal-usage    .meta:n     = { single = #1 } ,
+    use-only-first   .bool_set:N = \l__fastacro_only_first_bool ,
+    include-endings  .bool_set:N = \l__fastacro_include_endings_bool ,
+    include-endings  .initial:n  = true ,
+    case-sensitive   .bool_gset:N = \g__fastacro_case_bool ,
+    case-insensitive .bool_gset_inverse:N = \g__fastacro_case_bool ,
+    case-sensitive   .initial:n  = true ,
+    labels           .bool_set:N = \l__fastacro_labels_bool ,
+    label-prefix     .tl_set:N   = \l__fastacro_label_prefix_tl ,
+    label-prefix     .initial:n  = ac: ,
+    make-links       .bool_set:N = \l__fastacro_links_bool ,
+    link-only-first  .bool_set:N = \l__fastacro_links_first_bool ,
+    load-style       .code:n     = \acroloadstyle {#1} ,
+    format           .meta:n     = { format/short = #1 , format/long = #1 } ,
+    format/replace   .bool_set:N = \l__fastacro_format_replace_bool ,
+    format/replace   .initial:n  = true ,
+    format/short     .tl_set:N   = \l__fastacro_format_short_tl ,
+    format/long      .tl_set:N   = \l__fastacro_format_long_tl ,
+    format/alt       .tl_set:N   = \l__fastacro_format_alt_tl ,
+    format/extra     .tl_set:N   = \l__fastacro_format_extra_tl ,
+    format/foreign   .tl_set:N   = \l__fastacro_format_foreign_tl ,
+    format/list      .tl_set:N   = \l__fastacro_format_list_tl ,
+    format/first-long .tl_set:c  = l__fastacro_format_first-long_tl ,
+    uppercase/cmd    .tl_set:N   = \l__fastacro_upper_cmd_tl ,
+    uppercase/cmd    .value_required:n = true ,
+    uppercase/first  .meta:n     = { uppercase/cmd = \text_titlecase_first:n } ,
+    uppercase/title  .meta:n     = { uppercase/cmd = \text_titlecase_first:n } ,
+    uppercase/all    .meta:n     = { uppercase/cmd = \text_uppercase:n } ,
+    uppercase/none   .meta:n     = { uppercase/cmd = \text_lowercase:n } ,
+    uppercase/short  .bool_set:N = \l__fastacro_upper_short_bool ,
+    uppercase/short  .initial:n  = true ,
+    uppercase/list   .bool_set:N = \l__fastacro_upper_list_bool ,
+    cite/cmd         .tl_set:N   = \l__fastacro_cite_cmd_tl ,
+    cite/cmd         .initial:n  = \cite ,
+    cite/pre         .tl_set:N   = \l__fastacro_cite_pre_tl ,
+    cite/pre         .initial:n  = \nobreakspace ,
+    cite/group       .bool_set:N = \l__fastacro_cite_group_bool ,
+    cite/group/cmd   .tl_set:N   = \l__fastacro_cite_group_cmd_tl ,
+    cite/group/cmd   .initial:n  = \cite ,
+    cite/group/pre   .tl_set:N   = \l__fastacro_cite_group_pre_tl ,
+    cite/group/pre   .initial:n  = {,~} ,
+    cite/display     .choice: ,
+    cite/display/all .code:n     =
+      \bool_set_true:N \l__fastacro_cite_bool
+      \bool_set_true:N \l__fastacro_cite_always_bool ,
+    cite/display/first .code:n   =
+      \bool_set_true:N \l__fastacro_cite_bool
+      \bool_set_false:N \l__fastacro_cite_always_bool ,
+    cite/display/none .code:n    = \bool_set_false:N \l__fastacro_cite_bool ,
+    index/use        .choice: ,
+    index/use/true   .code:n     =
+      \bool_set_true:N \l__fastacro_index_bool
+      \bool_set_false:N \l__fastacro_index_prop_bool ,
+    index/use/false  .code:n     = \bool_set_false:N \l__fastacro_index_bool ,
+    index/use/indexed .code:n    =
+      \bool_set_true:N \l__fastacro_index_bool
+      \bool_set_true:N \l__fastacro_index_prop_bool ,
+    index/use        .default:n  = true ,
+    index/cmd        .tl_set:N   = \l__fastacro_index_cmd_tl ,
+    index/cmd        .initial:n  = \index ,
+    index/disable    .code:n     = \tl_put_right:Nn \l__fastacro_index_disable_tl {#1} ,
+    index/clear      .code:n     = \tl_clear:N \l__fastacro_index_disable_tl ,
+    trailing/activate   .code:n  = \clist_map_function:nN {#1} \__fastacro_trail_on:n ,
+    trailing/deactivate .code:n  = \clist_map_function:nN {#1} \__fastacro_trail_off:n ,
+    trailing/register   .code:n  = \__fastacro_trail_new:Nn #1 ,
+    trailing/fnpct-check .tl_set:N = \l__fastacro_fnpct_tl ,
+    barriers/use     .bool_set:N = \l__fastacro_barriers_bool ,
+    barriers/reset   .bool_set:N = \l__fastacro_barriers_reset_bool ,
+    barriers/single  .bool_set:N = \l__fastacro_usage_local_bool ,
+    commands/begin   .code:n     = \tl_put_right:Nn \l__fastacro_begin_tl {#1} ,
+    commands/end     .code:n     = \tl_put_right:Nn \l__fastacro_end_tl {#1} ,
+    commands/clear   .choice: ,
+    commands/clear/begin .code:n = \tl_clear:N \l__fastacro_begin_tl ,
+    commands/clear/end   .code:n = \tl_clear:N \l__fastacro_end_tl ,
+    commands/clear/all   .code:n =
+      \tl_clear:N \l__fastacro_begin_tl \tl_clear:N \l__fastacro_end_tl ,
+    locale/display   .bool_set:N = \l__fastacro_locale_bool ,
+    locale/format    .tl_set:N   = \l__fastacro_locale_format_tl ,
+    locale/format    .initial:n  = \em \text_titlecase_first:n ,
+    accsupp/use      .bool_set:N = \l__fastacro_accsupp_use_bool ,
+    accsupp/use      .initial:n  = true ,
+    accsupp/options  .tl_set:N   = \l__fastacro_accsupp_options_tl ,
+    accsupp/method   .tl_set:N   = \l__fastacro_accsupp_method_tl ,
+    accsupp/method   .initial:n  = pdfstringdef ,
+    pdfcomments/use  .bool_set:N = \l__fastacro_pdfcomment_bool ,
+    pdfcomments/cmd  .cs_set_protected:Np = \__fastacro_pdfcomment:nn #1#2 ,
+    pdfcomments/cmd  .initial:n  = \pdftooltip {#1} {#2} ,
+    language         .code:n     =
+      \str_if_eq:nnTF {#1} {auto}
+        { \tl_clear:N \l__fastacro_language_tl }
+        { \tl_set:Nn \l__fastacro_language_tl {#1} } ,
+    language         .value_required:n = true ,
+    templates/colspec .tl_set:N  = \l__fastacro_colspec_tl ,
+    templates/colspec .initial:n = {>{\bfseries}lp{.7\linewidth}} ,
+    list             .code:n     = \keys_set:nn {fastacro/list} {#1} ,
+    pages            .code:n     = \keys_set:nn {fastacro/pages} {#1} ,
+  }
+\bool_new:N \l__fastacro_cite_bool
+\bool_new:N \l__fastacro_cite_always_bool
+\bool_new:N \l__fastacro_index_bool
+\bool_new:N \l__fastacro_index_prop_bool
+\tl_new:N \l__fastacro_index_disable_tl
+\tl_new:N \l__fastacro_language_tl
+\bool_set_true:N \l__fastacro_cite_bool
+\tl_set:Nn \l__fastacro_upper_cmd_tl { \text_titlecase_first:n }
+\tl_set:Nn \l__fastacro_index_disable_tl { \cs_set_eq:NN \@ \prg_do_nothing: }
+
+\keys_define:nn {fastacro/list}
+  {
+    template      .tl_set:N    = \l__fastacro_list_template_tl ,
+    template      .initial:n   = description ,
+    sort          .bool_set:N  = \l__fastacro_sort_bool ,
+    sort          .initial:n   = true ,
+    display       .choice: ,
+    display/all   .code:n      = \bool_set_true:N \l__fastacro_list_all_bool ,
+    display/used  .code:n      = \bool_set_false:N \l__fastacro_list_all_bool ,
+    include       .clist_set:N = \l__fastacro_include_clist ,
+    exclude       .clist_set:N = \l__fastacro_exclude_clist ,
+    add           .clist_set:N = \l__fastacro_add_clist ,
+    local         .bool_set:N  = \l__fastacro_list_local_bool ,
+    heading       .tl_set:N    = \l__fastacro_heading_tl ,
+    preamble      .tl_set:N    = \l__fastacro_preamble_tl ,
+    postamble     .tl_set:N    = \l__fastacro_postamble_tl ,
+    name          .tl_set:N    = \l__fastacro_list_name_tl ,
+    name          .initial:n   = \acrotranslate {list-name} ,
+    pages         .code:n      = \keys_set:nn {fastacro/pages} {#1} ,
+    locale/display .bool_set:N = \l__fastacro_list_locale_bool ,
+    uppercase/cmd   .tl_set:N  = \l__fastacro_list_upper_cmd_tl ,
+    uppercase/first .meta:n    = { uppercase/cmd = \text_titlecase_first:n } ,
+    uppercase/title .meta:n    = { uppercase/cmd = \text_titlecase_first:n } ,
+    uppercase/all   .meta:n    = { uppercase/cmd = \text_uppercase:n } ,
+    uppercase/none  .meta:n    = { uppercase/cmd = \text_lowercase:n } ,
+  }
+\bool_new:N \l__fastacro_list_all_bool
+\tl_set:Nn \l__fastacro_list_upper_cmd_tl { \text_titlecase_first:n }
+\tl_set:Nx \l__fastacro_heading_tl
+  {
+    \cs_if_exist:NTF \KOMAClassName
+      { \cs_if_exist:NTF \chapter {addchap*} {addsec*} }
+      { \cs_if_exist:NTF \chapter {chapter*} {section*} }
+  }
+
+\keys_define:nn {fastacro/pages}
+  {
+    display       .choice: ,
+    display/all   .code:n     =
+      \bool_set_true:N \l__fastacro_pages_bool
+      \bool_set_true:N \l__fastacro_pages_all_bool ,
+    display/first .code:n     =
+      \bool_set_true:N \l__fastacro_pages_bool
+      \bool_set_false:N \l__fastacro_pages_all_bool ,
+    display/none  .code:n     = \bool_set_false:N \l__fastacro_pages_bool ,
+    seq/use       .bool_set:N = \l__fastacro_seq_bool ,
+    seq/use       .initial:n  = true ,
+    seq           .meta:n     = { seq/use = #1 } ,
+    seq/pre       .tl_set:N   = \l__fastacro_seq_pre_tl ,
+    seq/pre       .initial:n  = \, ,
+    seq/threshold .code:n     =
+      \int_compare:nNnTF {#1} < {3}
+        { \msg_error:nn {fastacro} {threshold} }
+        { \int_set:Nn \l__fastacro_threshold_int {#1} } ,
+    fill          .tl_set:N   = \l__fastacro_fill_tl ,
+    fill          .initial:n  = \acrodotfill ,
+    sep           .tl_set:N   = \l__fastacro_pages_sep_tl ,
+    sep           .initial:n  = {,~} ,
+    name          .bool_set:N = \l__fastacro_pages_name_bool ,
+  }
+\bool_new:N \l__fastacro_pages_bool
+\bool_new:N \l__fastacro_pages_all_bool
+\int_set:Nn \l__fastacro_threshold_int {3}
+
+% ---------------------------------------------------------------------------
+% the token after an acronym
+\cs_new_protected:Npn \__fastacro_trail_new:Nn #1#2
+  { \cs_gset_nopar:cpn {fa/t/#2} { \__fastacro_trail_test:Nn #1 {#2} } }
+\cs_new_protected:Npn \__fastacro_trail_test:Nn #1#2
+  { \if_meaning:w \l_peek_token #1 \tl_set:Nn \l__fastacro_trail_tl {#2} \fi: }
+\cs_new_protected:Npn \__fastacro_trail_off:n #1
+  { \exp_args:NNc \tl_remove_all:Nn \l__fastacro_trail_check_tl {fa/t/#1} }
+\cs_new_protected:Npn \__fastacro_trail_on:n #1
+  {
+    \__fastacro_trail_off:n {#1}
+    \cs_if_exist:cT {fa/t/#1}
+      { \exp_args:NNc \tl_put_right:Nn \l__fastacro_trail_check_tl {fa/t/#1} }
+  }
+\__fastacro_trail_new:Nn . {dot}
+\__fastacro_trail_new:Nn , {comma}
+\__fastacro_trail_new:Nn - {dash}
+\__fastacro_trail_new:Nn \babelhyphen {babel-hyphen}
+\__fastacro_trail_on:n {dot}
+\__fastacro_trail_on:n {comma}
+
+\cs_new:Npn \aciftrailing #1
+  {
+    \tl_if_empty:NTF \l__fastacro_trail_tl
+      { \use_ii:nn }
+      {
+        \clist_map_tokens:nn {#1} { \__fastacro_if_trail:n }
+        \use_ii:nn { \use_i:nn } { \use_ii:nn }
+      }
+  }
+\cs_new:Npn \__fastacro_if_trail:n #1
+  {
+    \str_if_eq:VnT \l__fastacro_trail_tl {#1}
+      { \clist_map_break:n { \use_ii:nnn } }
+  }
+\cs_new:Npn \acdot   { \aciftrailing {dot} { } { .\@ } }
+\cs_new:Npn \acspace { \aciftrailing {dash,babel-hyphen} { } { \c_space_tl } }
+\cs_new:Npn \abbrdot { .\@ }
+\cs_new_protected:Npn \acgobbletrail { \bool_gset_true:N \g__fastacro_gobble_bool }
+\tl_set:Nn \l__fastacro_fnpct_tl
+  {
+    \aciftrailing {dot}   { . \acgobbletrail } { }
+    \aciftrailing {comma} { , \acgobbletrail } { }
+  }
+\cs_new_protected:Npn \acfootnote #1
+  {
+    \tl_set:Nx \l__fastacro_tmp_tl { \l__fastacro_fnpct_tl }
+    \use:e { \exp_not:n { \footnote {#1} } \exp_not:V \l__fastacro_tmp_tl }
+  }
+\cs_new_protected:Npn \acroendfootnote { }
+
+% ---------------------------------------------------------------------------
+% typesetting one property of one acronym
+\cs_new_protected:Npn \acrofull { \bool_set_true:N \l__fastacro_full_bool }
+\cs_new_protected:Npn \acroupper
+  {
+    \bool_set_false:N \l__fastacro_article_bool
+    \bool_set_true:N \l__fastacro_upper_bool
+  }
+
+% has the current ending a full form for this property?
+\cs_new:Npn \__fastacro_if_form:nnTF #1#2
+  {
+    \tl_if_empty:NTF \l__fastacro_ending_tl
+      { \use_ii:nn }
+      { \__fastacro_if_stored:nnTF {#1} { #2-\l__fastacro_ending_tl -form } }
+  }
+% text of a property in its current form
+\cs_new:Npn \__fastacro_text:nn #1#2
+  {
+    \__fastacro_if_form:nnTF {#1} {#2}
+      { \__fastacro_get:nn {#1} { #2-\l__fastacro_ending_tl -form } }
+      { \__fastacro_get:nn {#1} {#2} }
+  }
+\cs_new:Npn \__fastacro_suffix:nn #1#2
+  {
+    \tl_if_empty:NF \l__fastacro_ending_tl
+      {
+        \__fastacro_if_form:nnTF {#1} {#2}
+          { } { \__fastacro_get:nn {#1} { #2-\l__fastacro_ending_tl } }
+      }
+  }
+
+% format of a property: that of the acronym, else the global one
+\cs_new:Npn \__fastacro_own_format:nnF #1#2
+  {
+    \__fastacro_if_stored:nnTF {#1} {#2-format}
+      { \__fastacro_get:nn {#1} {#2-format} \use_none:n }
+      { \use:n }
+  }
+\cs_new:Npn \__fastacro_global_format:n #1
+  {
+    \tl_if_empty:cTF {l__fastacro_format_#1_tl}
+      {
+        \cs_if_exist:cT {fa/a/#1}
+          {
+            \tl_if_exist:cT { l__fastacro_format_ \use:c {fa/a/#1} _tl }
+              { \exp_not:v { l__fastacro_format_ \use:c {fa/a/#1} _tl } }
+          }
+      }
+      { \exp_not:v {l__fastacro_format_#1_tl} }
+  }
+\cs_new_protected:Npn \__fastacro_format:nnn #1#2#3
+  {
+    \tl_if_exist:cF {l__fastacro_format_#2_tl} { \tl_new:c {l__fastacro_format_#2_tl} }
+    {
+      \bool_if:NTF \l__fastacro_format_replace_bool
+        {
+          \tl_set:Nx \l__fastacro_format_tl
+            {
+              \__fastacro_own_format:nnF {#1} {#2}
+                { \__fastacro_global_format:n {#2} }
+            }
+          \l__fastacro_format_tl {#3}
+        }
+        {
+          \tl_set:Nx \l__fastacro_format_tl
+            { \__fastacro_own_format:nnF {#1} {#2} { } }
+          \tl_set:Nx \l__fastacro_format_tl
+            {
+              \__fastacro_global_format:n {#2}
+              { \exp_not:V \l__fastacro_format_tl { \exp_not:n {#3} } }
+            }
+          \l__fastacro_format_tl
+        }
+    }
+  }
+\cs_generate_variant:Nn \__fastacro_format:nnn { nnV }
+\cs_new_protected:Npn \acroformat #1#2
+  { \exp_args:NV \__fastacro_format:nnn \AcronymID {#1} {#2} }
+
+\cs_new_protected:Npn \__fastacro_core:nn #1#2
+  {
+    \bool_if:NT \l__fastacro_article_bool
+      {
+        \tl_set:Nx \l__fastacro_value_tl
+          { \__fastacro_get:nn {#1} { #2-\l__fastacro_article_tl } \c_space_tl }
+        \bool_if:NTF \l__fastacro_upper_bool
+          { \exp_args:NV \l__fastacro_upper_cmd_tl \l__fastacro_value_tl }
+          { \l__fastacro_value_tl }
+        \bool_set_false:N \l__fastacro_article_bool
+        \bool_set_false:N \l__fastacro_upper_bool
+      }
+    \tl_set:Nx \l__fastacro_value_tl { \__fastacro_text:nn {#1} {#2} }
+    \bool_if:NT \l__fastacro_upper_bool
+      {
+        \tl_set:Nx \l__fastacro_value_tl
+          { \exp_not:N \l__fastacro_upper_cmd_tl { \exp_not:V \l__fastacro_value_tl } }
+      }
+    \bool_if:NT \l__fastacro_pdfcomment_bool
+      {
+        \cs_if_exist:cT {fa/short/#2}
+          {
+            \__fastacro_if_set:nnT {#1} {pdfcomment}
+              {
+                \tl_set:Nx \l__fastacro_value_tl
+                  {
+                    \exp_not:N \__fastacro_pdfcomment:nn
+                    { \exp_not:V \l__fastacro_value_tl }
+                    { \__fastacro_get:nn {#1} {pdfcomment} }
+                  }
+              }
+          }
+      }
+    \str_if_eq:nnTF {#2} {long}
+      {
+        \__fastacro_if_first:nTF {#1}
+          { \__fastacro_format:nnV {#1} {first-long} \l__fastacro_value_tl }
+          { \__fastacro_format:nnV {#1} {long} \l__fastacro_value_tl }
+      }
+      { \__fastacro_format:nnV {#1} {#2} \l__fastacro_value_tl }
+  }
+
+% copyable text through accsupp
+\cs_new_protected:Npn \__fastacro_accsupp:nn #1#2
+  {
+    \bool_lazy_and:nnTF
+      { \cs_if_exist_p:c {fa/x/#2-acc} }
+      { \int_compare_p:nNn \l__fastacro_nest_int < {2} }
+      {
+        \tl_set:Nx \l__fastacro_tmp_tl
+          {
+            \bool_if:NT \l__fastacro_article_bool
+              { \__fastacro_get:nn {#1} { #2-\l__fastacro_article_tl } \c_space_tl }
+            \__fastacro_text:nn {#1} {#2-acc}
+          }
+        \bool_if:NT \l__fastacro_upper_bool
+          {
+            \tl_set:Nx \l__fastacro_tmp_tl
+              { \exp_args:NV \l__fastacro_upper_cmd_tl \l__fastacro_tmp_tl }
+          }
+        \use:e
+          {
+            \exp_not:N \BeginAccSupp
+              {
+                method = \l__fastacro_accsupp_method_tl ,
+                ActualText = { \exp_not:V \l__fastacro_tmp_tl } ,
+                \exp_not:V \l__fastacro_accsupp_options_tl
+              }
+          }
+        \__fastacro_core:nn {#1} {#2}
+        \EndAccSupp { }
+      }
+      { \__fastacro_core:nn {#1} {#2} }
+  }
+\cs_new_protected:Npn \__fastacro_body:nn #1#2
+  {
+    \bool_if:NTF \l__fastacro_accsupp_bool
+      { \__fastacro_accsupp:nn {#1} {#2} }
+      { \__fastacro_core:nn {#1} {#2} }
+    \bool_if:NT \l__fastacro_include_endings_bool
+      { \__fastacro_suffix:nn {#1} {#2} }
+  }
+
+% foreign text in its own language
+\cs_new_protected:Npn \__fastacro_foreign:nn #1#2
+  {
+    \bool_lazy_or:nnTF
+      { \__fastacro_test_set_p:nn {#1} {foreign-babel} }
+      { \__fastacro_test_set_p:nn {#1} {foreign-locale} }
+      {
+        \bool_if:cT
+          { l__fastacro_ \bool_if:NT \l__fastacro_list_bool {list_} locale_bool }
+          {
+            \__fastacro_if_set:nnTF {#1} {foreign-locale}
+              { \__fastacro_get:nnN {#1} {foreign-locale} \l__fastacro_tmp_tl }
+              {
+                \tl_set:Nx \l__fastacro_tmp_tl
+                  { \exp_not:N \baselanguage { \__fastacro_get:nn {#1} {foreign-babel} } }
+              }
+            { \exp_args:No \l__fastacro_locale_format_tl { \l__fastacro_tmp_tl } } :~
+          }
+        \bool_lazy_and:nnTF
+          { \cs_if_exist_p:N \foreignlanguage }
+          { \__fastacro_test_set_p:nn {#1} {foreign-babel} }
+          {
+            \exp_args:Ne \foreignlanguage
+              { \str_lowercase:e { \__fastacro_get:nn {#1} {foreign-babel} } }
+              { \__fastacro_body:nn {#1} {#2} }
+          }
+          { \__fastacro_body:nn {#1} {#2} }
+      }
+      { \__fastacro_body:nn {#1} {#2} }
+  }
+\cs_generate_variant:Nn \str_lowercase:n { e }
+
+% links between an acronym and its entry in the list
+\cs_new_protected:Npn \__fastacro_link:nn #1#2
+  {
+    \bool_lazy_and:nnTF
+      { \bool_lazy_or_p:nn { \l__fastacro_list_all_bool } { ! \__fastacro_if_single_p:n {#1} } }
+      { \bool_lazy_or_p:nn { ! \l__fastacro_links_first_bool } { \__fastacro_if_first_p:n {#1} } }
+      {
+        \bool_lazy_and:nnTF
+          { \l__fastacro_list_bool }
+          { \int_compare_p:nNn \l__fastacro_nest_int = {0} }
+          {
+            \exp_args:Ne \__fastacro_target:n
+              {
+                acro:#1
+                \bool_lazy_and:nnT
+                  { \l__fastacro_list_local_bool } { \l__fastacro_usage_local_bool }
+                  { : \int_use:N \g__fastacro_barrier_int }
+              }
+            \__fastacro_body:nn {#1} {#2}
+          }
+          {
+            \exp_args:Ne \__fastacro_hyperlink:nn
+              {
+                acro:#1
+                \bool_if:NT \l__fastacro_usage_local_bool
+                  { : \int_use:N \g__fastacro_barrier_int }
+              }
+              { \phantom { \__fastacro_body:nn {#1} {#2} } }
+            \__fastacro_link_color:n
+              { \hbox_overlap_left:n { \__fastacro_body:nn {#1} {#2} } }
+          }
+      }
+      { \__fastacro_body:nn {#1} {#2} }
+  }
+\cs_new_protected:Npn \__fastacro_target:n #1
+  { \Hy@raisedlink { \hypertarget {#1} { } } }
+\cs_new_protected:Npn \__fastacro_hyperlink:nn #1#2
+  {
+    \sys_if_engine_xetex:TF
+      { \hyperlink {#1} { \XeTeXLinkBox {#2} } }
+      { \hyperlink {#1} {#2} }
+  }
+\cs_new_protected:Npn \__fastacro_link_color:n #1
+  {
+    \bool_lazy_and:nnTF
+      { \cs_if_exist_p:N \textcolor }
+      {
+        \bool_lazy_or_p:nn
+          { \legacy_if_p:n {Hy@colorlinks} } { \legacy_if_p:n {Hy@ocgcolorlinks} }
+      }
+      { \textcolor { \@linkcolor } {#1} }
+      {#1}
+  }
+
+\cs_new_protected:Npn \__fastacro_write:nn #1#2
+  {
+    \__fastacro_if_set:nnT {#1} {#2}
+      {
+        \group_begin:
+          \__fastacro_if_cs:nTF {fa/short/#2}
+            {
+              \bool_if:NF \l__fastacro_upper_short_bool
+                { \bool_set_false:N \l__fastacro_upper_bool }
+              \bool_if:NTF \l__fastacro_links_bool
+                { \bool_if:NTF \l__fastacro_hyper_bool { \__fastacro_link:nn } { \__fastacro_body:nn } }
+                { \__fastacro_body:nn }
+                {#1} {#2}
+            }
+            {
+              \str_if_eq:nnTF {#2} {foreign}
+                { \__fastacro_foreign:nn {#1} {#2} }
+                { \__fastacro_body:nn {#1} {#2} }
+            }
+        \group_end:
+        \bool_if:NF \l__fastacro_include_endings_bool
+          { \__fastacro_suffix:nn {#1} {#2} }
+        \str_if_eq:nnT {#2} {long}
+          {
+            \cs_if_exist:cT {fa/p/long-post/#1} { \__fastacro_get:nn {#1} {long-post} }
+          }
+        \bool_set_false:N \l__fastacro_upper_bool
+        \bool_set_false:N \l__fastacro_article_bool
+      }
+  }
+\cs_new_protected:Npn \acroprintfield #1#2
+  {
+    \bool_if:NT \l__fastacro_upper_list_bool
+      { \str_if_eq:nnT {#2} {list} { \acroupper } }
+    \__fastacro_with_id:Nn \__fastacro_write:nn {#1} {#2}
+  }
+\cs_new_protected:Npn \acrowrite #1
+  {
+    \bool_if:NT \l__fastacro_upper_list_bool
+      { \str_if_eq:nnT {#1} {list} { \acroupper } }
+    \exp_args:NV \__fastacro_write:nn \AcronymID {#1}
+  }
+
+% ---------------------------------------------------------------------------
+% citations, labels, index
+\prg_new_conditional:Npnn \__fastacro_if_cite:n #1 { T }
+  {
+    \bool_lazy_all:nTF
+      {
+        { \l__fastacro_cite_bool }
+        { \l__fastacro_mark_bool }
+        { ! \l__fastacro_star_bool }
+        { \bool_lazy_or_p:nn { \l__fastacro_cite_always_bool } { \__fastacro_if_first_p:n {#1} } }
+      }
+      { \prg_return_true: } { \prg_return_false: }
+  }
+\cs_new_protected:Npn \__fastacro_cite:nNN #1#2#3
+  {
+    \cs_if_exist:cT {fa/p/cite/#1}
+      {
+        \__fastacro_get:nn {#1} {before-citation}
+        #2
+        \__fastacro_get:nnN {#1} {cite} \l__fastacro_tmp_tl
+        \exp_args:NV \tl_if_head_eq_charcode:nNTF \l__fastacro_tmp_tl [
+          { \exp_last_unbraced:NNV \__fastacro_cite_one:Nw #3 \l__fastacro_tmp_tl \q_stop }
+          { \exp_args:NV #3 \l__fastacro_tmp_tl }
+        \bool_gset_true:N \g__fastacro_cited_bool
+      }
+  }
+\cs_new_protected:Npn \__fastacro_cite_one:Nw #1 [#2] #3 \q_stop
+  {
+    \tl_if_head_eq_charcode:nNTF {#3} [
+      { \__fastacro_cite_two:Nnw #1 {#2} #3 \q_stop }
+      { #1 [{#2}] {#3} }
+  }
+\cs_new_protected:Npn \__fastacro_cite_two:Nnw #1#2 [#3] #4 \q_stop
+  { #1 [{#2}] [{#3}] {#4} }
+
+\cs_new_protected:Npn \acrocite { \bool_set_true:N \l__fastacro_cite_always_bool }
+\cs_new_protected:Npn \acrogroupcite
+  {
+    \bool_if:NT \l__fastacro_cite_group_bool
+      {
+        \exp_args:NV \__fastacro_if_cite:nT \AcronymID
+          {
+            \exp_args:NV \__fastacro_cite:nNN \AcronymID
+              \l__fastacro_cite_group_pre_tl \l__fastacro_cite_group_cmd_tl
+          }
+      }
+  }
+
+\cs_new_protected:Npn \__fastacro_index:n #1
+  {
+    \bool_lazy_and:nnT
+      { \str_if_eq_p:ee { \__fastacro_if_true:nnTF {#1} {no-index} {1} {0} } {0} }
+      {
+        \bool_lazy_or_p:nn
+          {
+            \bool_lazy_and_p:nn
+              { \l__fastacro_index_prop_bool } { \__fastacro_test_set_p:nn {#1} {index} }
+          }
+          {
+            \bool_lazy_and_p:nn
+              { ! \l__fastacro_index_prop_bool } { ! \__fastacro_test_set_p:nn {#1} {index} }
+          }
+      }
+      {
+        \group_begin:
+          \tl_clear:N \l__fastacro_trail_tl
+          \l__fastacro_index_disable_tl
+          \__fastacro_if_set:nnT {#1} {index-cmd}
+            { \__fastacro_get:nnN {#1} {index-cmd} \l__fastacro_index_cmd_tl }
+          \__fastacro_if_set:nnTF {#1} {index}
+            { \__fastacro_get:nnN {#1} {index} \l__fastacro_value_tl }
+            {
+              \tl_set:Nx \l__fastacro_format_tl
+                {
+                  \__fastacro_own_format:nnF {#1} {short}
+                    { \__fastacro_global_format:n {short} }
+                }
+              \tl_set:Nx \l__fastacro_value_tl
+                {
+                  \__fastacro_get:nn {#1} {index-sort} @
+                  {
+                    \exp_not:V \l__fastacro_format_tl
+                    \tl_if_empty:NTF \l__fastacro_format_tl { \use:n } { \__fastacro_braced:n }
+                      { \__fastacro_get:nn {#1} {short} }
+                  }
+                }
+            }
+          \exp_args:NV \l__fastacro_index_cmd_tl \l__fastacro_value_tl
+        \group_end:
+      }
+  }
+\cs_new:Npn \__fastacro_braced:n #1 { {#1} }
+
+\cs_new_protected:Npn \__fastacro_finish:n #1
+  {
+    \bool_if:NF \g__fastacro_cited_bool
+      {
+        \cs_if_exist:cT {fa/p/cite/#1}
+          {
+            \__fastacro_if_cite:nT {#1}
+              { \__fastacro_cite:nNN {#1} \l__fastacro_cite_pre_tl \l__fastacro_cite_cmd_tl }
+          }
+      }
+    \bool_gset_false:N \g__fastacro_cited_bool
+    \cs_if_exist:cT {fa/p/post/#1} { \__fastacro_get:nn {#1} {post} }
+    \bool_if:NF \l__fastacro_star_bool
+      {
+        \bool_if:NT \l__fastacro_mark_bool
+          {
+            \bool_if:NT \l__fastacro_labels_bool { \__fastacro_label:n {#1} }
+            \__fastacro_use:n {#1}
+            \__fastacro_record_page:n {#1}
+            \bool_if:NT \l__fastacro_index_bool { \__fastacro_index:n {#1} }
+          }
+      }
+  }
+\cs_new_protected:Npn \__fastacro_label:n #1
+  {
+    \__fastacro_if_first:nT {#1}
+      {
+        \cs_if_exist:cF {fa/p/label/#1}
+          {
+            \__fastacro_store:nnn {#1} {label} {#1}
+            \exp_args:Ne \label { \l__fastacro_label_prefix_tl #1 }
+          }
+      }
+  }
+
+% ---------------------------------------------------------------------------
+% acronym commands
+% \ac and friends look one token ahead. A brace is by far the most common case
+% and goes straight to the main code; * and [ take the slower general route.
+\cs_new_protected:Npn \__fastacro_front:N #1
+  {
+    \mode_leave_vertical:
+    \bool_set_false:N \l__fastacro_star_bool
+    \tl_clear:N \l__fastacro_opts_tl
+    \tl_set:Nn \l__fastacro_front_tl {#1}
+    \peek_after:Nw \__fastacro_front:
+  }
+\cs_new_protected:Npn \__fastacro_front:
+  {
+    \if_meaning:w \l_peek_token \c_group_begin_token
+      \exp_after:wN \l__fastacro_front_tl
+    \else:
+      \exp_after:wN \__fastacro_front_options:w
+    \fi:
+  }
+\NewDocumentCommand \__fastacro_front_options:w {so}
+  {
+    \IfBooleanT {#1} { \bool_set_true:N \l__fastacro_star_bool }
+    \IfNoValueF {#2} { \tl_set:Nn \l__fastacro_opts_tl {#2} }
+    \l__fastacro_front_tl
+  }
+
+% #1: id, #2: code
+\cs_new_protected:Npn \__fastacro_run:nn #1#2
+  {
+    \group_begin:
+    \tl_set:Nx \AcronymID { \__fastacro_id:n {#1} }
+    \tl_set:Nn \l__fastacro_code_tl {#2}
+    \peek_after:Nw \__fastacro_run:
+  }
+\cs_new_protected:Npn \__fastacro_run:
+  {
+    \tl_clear:N \l__fastacro_trail_tl
+    \tl_clear:N \l__fastacro_ending_tl
+    \int_incr:N \l__fastacro_nest_int
+    \l__fastacro_trail_check_tl
+    \l__fastacro_begin_tl
+    \cs_set_eq:NN \nospace \__fastacro_nospace:
+    \exp_args:NV \__fastacro_run:n \AcronymID
+    \bool_if:NT \g__fastacro_gobble_bool
+      { \bool_gset_false:N \g__fastacro_gobble_bool \use_i:nn }
+    \group_end:
+  }
+\cs_new_protected:Npn \__fastacro_run:n #1
+  {
+    \__fastacro_if_defined:nTF {#1}
+      {
+        \cs_if_exist:cT {fa/p/uselist/#1}
+          { \__fastacro_if_used:nF {#1} { \__fastacro_uselist:n {#1} } }
+        \tl_if_empty:NF \l__fastacro_opts_tl
+          { \keys_set:nV {fastacro} \l__fastacro_opts_tl }
+        \l__fastacro_code_tl
+        \__fastacro_finish:n {#1}
+        \l__fastacro_end_tl
+      }
+      { \msg_error:nnn {fastacro} {undefined} {#1} }
+  }
+\cs_new:Npn \__fastacro_nospace: { \exp:w \exp_end_continue_f:w }
+\ProvideExpandableDocumentCommand \nospace {} {}
+
+\cs_new_protected:Npn \DeclareAcroCommand #1#2#3
+  {
+    \str_if_eq:nnTF {#2} {m}
+      { \cs_set_protected:cpn { fa/cmd/ \cs_to_str:N #1 } ##1 { \__fastacro_run:nn {##1} {#3} } }
+      {
+        \exp_args:Nc \DeclareDocumentCommand { fa/cmd/ \cs_to_str:N #1 } {#2}
+          { \__fastacro_run:nn {##1} {#3} }
+      }
+    \cs_set_protected:Npx #1
+      { \exp_not:N \__fastacro_front:N \exp_not:c { fa/cmd/ \cs_to_str:N #1 } }
+    % \MakeUppercase, as used in running heads, must leave the id alone
+    \tl_if_in:NnF \l_text_case_exclude_arg_tl {#1}
+      { \tl_put_right:Nn \l_text_case_exclude_arg_tl {#1} }
+  }
+\cs_new_protected:Npn \NewAcroCommand #1#2#3
+  {
+    \cs_if_exist:NTF #1
+      { \msg_error:nne {fastacro} {command-defined} { \token_to_str:N #1 } }
+      { \DeclareAcroCommand #1 {#2} {#3} }
+  }
+\cs_new_eq:NN \RenewAcroCommand \DeclareAcroCommand
+\cs_new_protected:Npn \ProvideAcroCommand #1#2#3
+  { \cs_if_exist:NF #1 { \DeclareAcroCommand #1 {#2} {#3} } }
+
+% ---------------------------------------------------------------------------
+% templates
+% The code of a template is compiled into a macro on first use, once for every
+% number of arguments it is used with.
+\cs_new_protected:Npn \__fastacro_template_set:nnn #1#2#3
+  {
+    \tl_gset:cn {fa/T/#1/#2} {#3}
+    \int_step_inline:nnn {0} {9} { \cs_undefine:c {fa/T/#1/#2/##1} }
+  }
+\NewDocumentCommand \NewAcroTemplate { O{acronym} m +m }
+  {
+    \cs_if_exist:cTF {fa/T/#1/#2}
+      { \msg_error:nnnnn {fastacro} {template} {#2} {#1} {already~defined} }
+      { \__fastacro_template_set:nnn {#1} {#2} {#3} }
+  }
+\NewDocumentCommand \RenewAcroTemplate { O{acronym} m +m }
+  {
+    \cs_if_exist:cTF {fa/T/#1/#2}
+      { \__fastacro_template_set:nnn {#1} {#2} {#3} }
+      { \msg_error:nnnnn {fastacro} {template} {#2} {#1} {not~defined} }
+  }
+\NewDocumentCommand \SetupAcroTemplate { O{acronym} m +m }
+  { \tl_set:cn {fa/S/#1/#2} {#3} }
+\NewDocumentCommand \SetupNextAcroTemplate { O{acronym} m +m }
+  { \tl_gset:cn {fa/N/#1/#2} {#3} }
+
+% #1: number of arguments, #2: type, #3: name
+\cs_new_protected:Npn \__fastacro_template:nnn #1#2#3
+  {
+    \cs_if_exist:cF {fa/T/#2/#3/#1} { \__fastacro_template_compile:nnn {#1} {#2} {#3} }
+    \use:c {fa/T/#2/#3/#1}
+  }
+\cs_generate_variant:Nn \__fastacro_template:nnn { nnV }
+\cs_generate_variant:Nn \cs_generate_from_arg_count:NNnn { cNnV }
+\cs_new_protected:Npn \__fastacro_template_compile:nnn #1#2#3
+  {
+    \cs_if_exist:cTF {fa/T/#2/#3}
+      {
+        \tl_set:Nx \l__fastacro_tmp_tl
+          {
+            \exp_not:n { \__fastacro_template_begin:nn {#2} {#3} }
+            \exp_not:v {fa/T/#2/#3}
+            \exp_not:n { \group_end: }
+          }
+        \cs_generate_from_arg_count:cNnV
+          {fa/T/#2/#3/#1} \cs_gset_protected:Npn {#1} \l__fastacro_tmp_tl
+      }
+      {
+        \msg_warning:nnnnn {fastacro} {template} {#3} {#2} {not~defined}
+        \str_if_eq:nnTF {#2} {acronym}
+          {
+            \cs_set_protected:cpn {fa/T/#2/#3/#1}
+              { \__fastacro_template:nnn {#1} {acronym} {long-short} }
+          }
+          { \cs_set_protected:cpn {fa/T/#2/#3/#1} { } }
+      }
+  }
+\cs_new_protected:Npn \__fastacro_template_begin:nn #1#2
+  {
+    \group_begin:
+    \tl_set:Nn \AcroTemplateType {#1}
+    \tl_set:Nn \AcroTemplateName {#2}
+    \cs_if_exist:cT {fa/S/#1/#2} { \use:c {fa/S/#1/#2} }
+    \cs_if_exist:cT {fa/N/#1/#2}
+      { \use:c {fa/N/#1/#2} \cs_undefine:c {fa/N/#1/#2} }
+  }
+
+% \UseAcroTemplate [type] {name} [number of arguments]. Nearly all calls have
+% neither option, so look for the braces first, as in \__fastacro_front:N.
+\cs_new_protected:Npn \UseAcroTemplate { \peek_after:Nw \__fastacro_template_type: }
+\cs_new_protected:Npn \__fastacro_template_type:
+  {
+    \if_meaning:w \l_peek_token \c_group_begin_token
+      \exp_after:wN \__fastacro_template_name:n
+    \else:
+      \exp_after:wN \__fastacro_template_options:w
+    \fi:
+  }
+\cs_new_protected:Npn \__fastacro_template_name:n #1
+  {
+    \tl_set:Nn \l__fastacro_name_tl {#1}
+    \peek_after:Nw \__fastacro_template_name:
+  }
+\cs_new_protected:Npn \__fastacro_template_name:
+  {
+    \if_meaning:w \l_peek_token \c_group_begin_token
+      \exp_after:wN \use_i:nn
+    \else:
+      \exp_after:wN \use_ii:nn
+    \fi:
+    { \__fastacro_template_use:nVn {acronym} \l__fastacro_name_tl {1} }
+    { \__fastacro_template_number:w }
+  }
+\NewDocumentCommand \__fastacro_template_number:w { O{1} }
+  { \__fastacro_template_use:nVn {acronym} \l__fastacro_name_tl {#1} }
+\NewDocumentCommand \__fastacro_template_options:w { O{acronym} m O{1} }
+  { \__fastacro_template_use:nnn {#1} {#2} {#3} }
+\cs_new_protected:Npn \__fastacro_template_use:nnn #1#2#3
+  {
+    \str_if_eq:nnTF {#1} {acronym}
+      {
+        \tl_set:Nn \l__fastacro_name_tl {#2}
+        \str_if_eq:nnTF {#2} {first}
+          { \exp_args:NV \__fastacro_resolve_first:n \AcronymID }
+          {
+            \bool_if:NT \l__fastacro_only_first_bool
+              { \bool_set_false:N \l__fastacro_mark_bool }
+            \str_if_eq:nnT {#2} {single}
+              { \exp_args:NV \__fastacro_resolve_single:n \AcronymID }
+          }
+        \__fastacro_template:nnV {#3} {acronym} \l__fastacro_name_tl
+      }
+      { \__fastacro_template:nnn {#3} {#1} {#2} }
+  }
+\cs_generate_variant:Nn \__fastacro_template_use:nnn { nV }
+% which template does the pseudo template `first' stand for?
+\cs_new_protected:Npn \__fastacro_resolve_first:n #1
+  {
+    \bool_if:NTF \l__fastacro_full_bool
+      { \__fastacro_resolve:nn {#1} {first} }
+      {
+        \bool_if:NTF \g__fastacro_synced_bool % the first run knows nothing about usage
+          { \__fastacro_if_single:nTF {#1} } { \use_ii:nn }
+          { \__fastacro_resolve_single:n {#1} }
+          {
+            \__fastacro_if_used:nTF {#1}
+              { \__fastacro_resolve:nn {#1} {subsequent} }
+              { \__fastacro_resolve:nn {#1} {first} }
+          }
+      }
+  }
+\cs_new_protected:Npn \__fastacro_resolve_single:n #1
+  {
+    \cs_if_exist:cTF {fa/p/single/#1}
+      { \tl_set:Nn \l__fastacro_name_tl {single} }
+      { \__fastacro_resolve:nn {#1} {single} }
+  }
+\cs_new_protected:Npn \__fastacro_resolve:nn #1#2
+  {
+    \cs_if_exist:cTF {fa/p/#2-style/#1}
+      { \__fastacro_get:nnN {#1} {#2-style} \l__fastacro_name_tl }
+      { \tl_set_eq:Nc \l__fastacro_name_tl {l__fastacro_#2_style_tl} }
+    \str_if_eq:nnF {#2} {first}
+      {
+        \str_if_eq:VnT \l__fastacro_name_tl {first}
+          { \__fastacro_resolve:nn {#1} {first} }
+      }
+  }
+
+% ---------------------------------------------------------------------------
+% commands for use in templates
+\cs_new:Npn \acrofield #1#2 { \__fastacro_with_id:Nn \__fastacro_get:nn {#1} {#2} }
+\cs_new:Npn \acroiffieldTF #1#2 { \__fastacro_with_id:Nn \__fastacro_if_set:nnTF {#1} {#2} }
+\cs_new:Npn \acroifTF #1 { \__fastacro_if_set:VnTF \AcronymID {#1} }
+\cs_new:Npn \acroifT  #1 { \__fastacro_if_set:VnT  \AcronymID {#1} }
+\cs_new:Npn \acroifF  #1 { \__fastacro_if_set:VnF  \AcronymID {#1} }
+
+% #1: id, #2: list, true if any (all) of the properties are set
+\cs_new:Npn \__fastacro_if_any:nnTF #1#2
+  {
+    \clist_map_tokens:nn {#2} { \__fastacro_if_any:nn {#1} }
+    \use_ii:nn { \use_i:nn } { \use_ii:nn }
+  }
+\cs_new:Npn \__fastacro_if_any:nn #1#2
+  { \__fastacro_if_set:nnT {#1} {#2} { \clist_map_break:n { \use_ii:nnn } } }
+\cs_new:Npn \__fastacro_if_all:nnTF #1#2
+  {
+    \clist_map_tokens:nn {#2} { \__fastacro_if_all:nn {#1} }
+    \use_ii:nn { \use_ii:nn } { \use_i:nn }
+  }
+\cs_new:Npn \__fastacro_if_all:nn #1#2
+  { \__fastacro_if_set:nnF {#1} {#2} { \clist_map_break:n { \use_ii:nnn } } }
+\cs_new:Npn \acroifanyfieldTF  #1#2 { \__fastacro_with_id:Nn \__fastacro_if_any:nnTF {#1} {#2} }
+\cs_new:Npn \acroifallfieldsTF #1#2 { \__fastacro_with_id:Nn \__fastacro_if_all:nnTF {#1} {#2} }
+
+\cs_new:Npn \acroifanyTF    #1 { \exp_args:NV \__fastacro_if_any:nnTF \AcronymID {#1} }
+\cs_new:Npn \acroifallTF    #1 { \exp_args:NV \__fastacro_if_all:nnTF \AcronymID {#1} }
+\cs_new:Npn \acroifsingleTF    { \exp_args:NV \__fastacro_if_single:nTF \AcronymID }
+\cs_new:Npn \acroiffirstTF     { \__fastacro_if_first:VTF \AcronymID }
+\cs_new:Npn \acroifbooleanTF #1 { \exp_args:NV \__fastacro_if_true:nnTF \AcronymID {#1} }
+\cs_new:Npn \acroifusedTF   #1 { \__fastacro_with_id:Nn \__fastacro_if_used:nTF {#1} }
+\cs_new:Npn \acroifpropertyTF #1 { \cs_if_exist:cTF {fa/x/#1} }
+\cs_new:Npn \acroifstarredTF   { \bool_if:NTF \l__fastacro_star_bool }
+\cs_new:Npn \acroifchapterTF   { \cs_if_exist:NTF \chapter }
+\cs_new:Npn \acroifpagesTF     { \exp_args:NV \__fastacro_if_pages:nTF \AcronymID }
+\cs_new:Npn \acroifpagefieldTF #1 { \__fastacro_with_id:Nn \__fastacro_if_pages:nTF {#1} }
+\cs_new_protected:Npn \acroiftagTF #1
+  {
+    \clist_set:Nx \l__fastacro_tmp_clist
+      { \exp_args:NV \__fastacro_get:nn \AcronymID {tag} }
+    \clist_if_in:NnTF \l__fastacro_tmp_clist {#1}
+  }
+% T and F variants: with one argument first, or without
+\clist_map_inline:nn { acroifany , acroifall , acroifboolean , acroifused , acroifproperty , acroiftag }
+  {
+    \cs_new:cpx {#1T} ##1##2 { \exp_not:c {#1TF} {##1} {##2} { } }
+    \cs_new:cpx {#1F} ##1    { \exp_not:c {#1TF} {##1} { } }
+  }
+\clist_map_inline:nn { acroifsingle , acroiffirst , acroifstarred , acroifchapter , acroifpages }
+  {
+    \cs_new:cpx {#1T} ##1 { \exp_not:c {#1TF} {##1} { } }
+    \cs_new:cpx {#1F}     { \exp_not:c {#1TF} { } }
+  }
+
+\cs_new_protected:Npn \AcroPropertiesMap #1 { \seq_map_inline:Nn \g__fastacro_props_seq {#1} }
+\cs_new_protected:Npn \AcroAcronymsMap #1
+  { \seq_map_inline:Nn \g__fastacro_ids_seq { \tl_set:Nn \AcronymID {##1} #1 } }
+\cs_new:Npn \AcroMapBreak { \seq_map_break: }
+\cs_new_protected:Npn \AcroPropertiesSet #1#2
+  { \__fastacro_with_id:Nn \__fastacro_set_all:nn {#1} {#2} }
+\cs_new_protected:Npn \AcroNeedPackage #1
+  {
+    \clist_map_inline:nn {#1}
+      {
+        \@ifpackageloaded {##1} { }
+          { \msg_error:nnVn {fastacro} {package-needed} \AcroTemplateName {##1} }
+      }
+  }
+\cs_generate_variant:Nn \msg_error:nnnn { nnV }
+\cs_new_protected:Npn \acroshow #1
+  {
+    \iow_term:x
+      {
+        \c_space_tl \c_space_tl \tl_to_str:n {#1} \c_space_tl => \c_space_tl
+        { \exp_args:NV \__fastacro_get:nn \AcronymID {#1} }
+      }
+  }
+
+% ---------------------------------------------------------------------------
+% the list
+\NewDocumentCommand \printacronyms {o}
+  {
+    \group_begin:
+      \IfNoValueF {#1} { \keys_set:nn {fastacro/list} {#1} }
+      \bool_set_true:N \l__fastacro_list_bool
+      \bool_if:NF \l__fastacro_list_all_bool
+        { \bool_gset_true:N \g__fastacro_check_uses_bool }
+      \bool_if:NT \l__fastacro_pages_bool
+        { \bool_gset_true:N \g__fastacro_check_pages_bool }
+      \tl_set_eq:NN \l__fastacro_upper_cmd_tl \l__fastacro_list_upper_cmd_tl
+      \__fastacro_list_build:
+      \tl_clear:N \AcronymTable
+      \__fastacro_template:nnV {0} {list} \l__fastacro_list_template_tl
+    \group_end:
+  }
+\cs_new_protected:Npn \__fastacro_list_build:
+  {
+    \seq_clear:N \l__fastacro_list_seq
+    \seq_map_inline:Nn \g__fastacro_ids_seq
+      {
+        \__fastacro_list_check:n {##1}
+        \bool_if:NT \l__fastacro_keep_bool
+          { \seq_put_right:Nn \l__fastacro_list_seq {##1} }
+      }
+    \bool_if:NT \l__fastacro_sort_bool { \__fastacro_list_sort: }
+  }
+\cs_new_protected:Npn \__fastacro_list_check:n #1
+  {
+    \clist_set:Nx \l__fastacro_tmp_clist { \__fastacro_get:nn {#1} {tag} }
+    \bool_set_true:N \l__fastacro_keep_bool
+    \bool_if:NF \l__fastacro_list_all_bool
+      {
+        \__fastacro_if_single:nT {#1}
+          { \__fastacro_list_tags:NN \l__fastacro_add_clist \l__fastacro_keep_bool }
+      }
+    \bool_if:NT \l__fastacro_keep_bool
+      {
+        \clist_if_empty:NF \l__fastacro_include_clist
+          { \__fastacro_list_tags:NN \l__fastacro_include_clist \l__fastacro_keep_bool }
+      }
+    \clist_if_empty:NF \l__fastacro_exclude_clist
+      {
+        \clist_map_inline:Nn \l__fastacro_tmp_clist
+          {
+            \clist_if_in:NnT \l__fastacro_exclude_clist {##1}
+              { \bool_set_false:N \l__fastacro_keep_bool \clist_map_break: }
+          }
+      }
+    \bool_lazy_all:nT
+      {
+        { \l__fastacro_list_local_bool }
+        { \l__fastacro_barriers_bool }
+        { \int_compare_p:nNn { \__fastacro_barrier_usage:n {#1} } = {0} }
+      }
+      { \bool_set_false:N \l__fastacro_keep_bool }
+  }
+% true if one of the current tags is in the list #1
+\cs_new_protected:Npn \__fastacro_list_tags:NN #1#2
+  {
+    \bool_set_false:N #2
+    \clist_map_inline:Nn \l__fastacro_tmp_clist
+      { \clist_if_in:NnT #1 {##1} { \bool_set_true:N #2 \clist_map_break: } }
+  }
+% The sort keys are made once per acronym, not once per comparison.
+\cs_new_protected:Npn \__fastacro_list_sort:
+  {
+    \seq_map_inline:Nn \l__fastacro_list_seq
+      {
+        \cs_set_nopar:cpx {fa/k/##1}
+          { \str_foldcase:e { \__fastacro_get:nn {##1} {sort} } }
+      }
+    \seq_sort:Nn \l__fastacro_list_seq
+      {
+        \str_compare:eNeTF { \use:c {fa/k/##1} } < { \use:c {fa/k/##2} }
+          { \sort_return_same: } { \sort_return_swapped: }
+      }
+  }
+\cs_generate_variant:Nn \str_foldcase:n { e }
+
+\cs_new_protected:Npn \acronymsmapTF #1#2#3
+  {
+    \seq_if_empty:NTF \l__fastacro_list_seq
+      {#3}
+      {
+        \tl_build_begin:N \l__fastacro_rows_tl
+        \bool_set_true:N \l__fastacro_collect_bool
+        \seq_map_inline:Nn \l__fastacro_list_seq { \tl_set:Nn \AcronymID {##1} #1 }
+        \bool_set_false:N \l__fastacro_collect_bool
+        \tl_build_end:N \l__fastacro_rows_tl
+        \tl_put_right:NV \AcronymTable \l__fastacro_rows_tl
+        #2
+      }
+  }
+\cs_new_protected:Npn \acronymsmapT #1#2 { \acronymsmapTF {#1} {#2} { } }
+\cs_new_protected:Npn \acronymsmapF #1#2 { \acronymsmapTF {#1} { } {#2} }
+\cs_new_protected:Npn \acronymsmap  #1   { \acronymsmapTF {#1} { } { } }
+\cs_new_protected:Npn \AcroAddRow #1
+  {
+    \bool_if:NTF \l__fastacro_collect_bool
+      { \tl_build_put_right:Ne \l__fastacro_rows_tl }
+      { \tl_put_right:Nx \AcronymTable }
+      { \exp_not:n { \tl_gset:Nn \AcronymID } { \AcronymID } \exp_not:n {#1} }
+  }
+
+\cs_new_protected:Npn \acroheading
+  { \__fastacro_template:nnV {0} {heading} \l__fastacro_heading_tl }
+\cs_new_protected:Npn \acropreamble  { \l__fastacro_preamble_tl }
+\cs_new_protected:Npn \acropostamble { \l__fastacro_postamble_tl }
+\cs_new:Npn \acrolistname { \l__fastacro_list_name_tl }
+
+% ---------------------------------------------------------------------------
+% pages
+\prg_new_conditional:Npnn \__fastacro_if_pages:n #1 { T , F , TF }
+  {
+    \bool_lazy_all:nTF
+      {
+        { \l__fastacro_pages_bool }
+        { \cs_if_exist_p:c {fa/pg/#1} }
+        { \bool_lazy_or_p:nn { \l__fastacro_list_all_bool } { ! \__fastacro_if_single_p:n {#1} } }
+      }
+      { \prg_return_true: } { \prg_return_false: }
+  }
+\cs_new_protected:Npn \acroneedpages
+  {
+    \bool_set_true:N \l__fastacro_pages_bool
+    \bool_gset_true:N \g__fastacro_check_pages_bool
+  }
+\cs_new_protected:Npn \acronopagerange
+  {
+    \bool_if:NT \l__fastacro_pages_all_bool
+      { \msg_warning:nnV {fastacro} {no-page-range} \AcroTemplateName }
+    \bool_set_false:N \l__fastacro_pages_all_bool
+  }
+\cs_generate_variant:Nn \msg_warning:nnn { nnV }
+\cs_new_protected:Npn \acropagefill { \acroifpagesT { \l__fastacro_fill_tl } }
+\cs_new_protected:Npn \acrodotfill
+  {
+    \cs_if_exist:NTF \cftdotfill
+      { \cftdotfill { \cftdotsep } }
+      {
+        \leaders \hbox:n { $ \m@th \mkern \@dotsep mu \hbox:n {.} \mkern \@dotsep mu $ }
+        \hfill
+      }
+  }
+\cs_new_protected:Npn \acropages #1#2
+  {
+    \acroifpagesT
+      { \exp_args:NV \__fastacro_pages:nnn \AcronymID {#1} {#2} }
+  }
+\cs_new_protected:Npn \__fastacro_pages:nnn #1#2#3
+  {
+    \bool_if:NTF \l__fastacro_pages_all_bool
+      {
+        \seq_clear:N \l__fastacro_tmp_seq
+        \int_set:Nn \l__fastacro_last_int { -1 }
+        \int_zero:N \l__fastacro_run_int
+        \tl_map_inline:cn {fa/pg/#1} { \__fastacro_page:nnn ##1 }
+        \__fastacro_page_end:
+        \bool_if:NT \l__fastacro_pages_name_bool
+          { \int_compare:nNnTF { \seq_count:N \l__fastacro_tmp_seq } = {1} {#2} {#3} }
+        \seq_use:NV \l__fastacro_tmp_seq \l__fastacro_pages_sep_tl
+      }
+      {
+        \bool_if:NT \l__fastacro_pages_name_bool {#2}
+        \tl_map_inline:cn {fa/pg/#1}
+          { \__fastacro_page_name:n { \use_iii:nnn ##1 } \tl_map_break: }
+      }
+  }
+\cs_generate_variant:Nn \seq_use:Nn { NV }
+\cs_new_protected:Npn \__fastacro_page_name:n #1
+  {
+    \bool_if:NTF \l__fastacro_hyper_bool
+      { \exp_args:Ne \hyperpage {#1} } {#1}
+  }
+% #1: absolute page, #2: barrier, #3: printed page
+\cs_new_protected:Npn \__fastacro_page:nnn #1#2#3
+  {
+    \bool_lazy_or:nnT
+      { ! \l__fastacro_list_local_bool }
+      { \int_compare_p:nNn {#2} = \g__fastacro_barrier_int }
+      {
+        \int_compare:nNnF {#1} = \l__fastacro_last_int
+          {
+            \int_compare:nNnTF {#1} = { \l__fastacro_last_int + 1 }
+              { \int_incr:N \l__fastacro_run_int }
+              {
+                \__fastacro_page_end:
+                \int_set:Nn \l__fastacro_run_int {1}
+                \tl_set:Nn \l__fastacro_value_tl {#3}
+              }
+            \int_set:Nn \l__fastacro_last_int {#1}
+            \tl_set:Nn \l__fastacro_name_tl {#3}
+          }
+      }
+  }
+% store the run of pages that ends here: value = its first page, name = its last
+\cs_new_protected:Npn \__fastacro_page_end:
+  {
+    \int_case:nnF { \l__fastacro_run_int }
+      {
+        {0} { }
+        {1} { \__fastacro_page_add:n { } }
+        {2}
+          {
+            \bool_if:NTF \l__fastacro_seq_bool
+              { \__fastacro_page_add:n { \l__fastacro_seq_pre_tl \acrotranslate {sequens} } }
+              {
+                \__fastacro_page_add:n { }
+                \tl_set_eq:NN \l__fastacro_value_tl \l__fastacro_name_tl
+                \__fastacro_page_add:n { }
+              }
+          }
+      }
+      {
+        \bool_lazy_and:nnTF
+          { \l__fastacro_seq_bool }
+          { \int_compare_p:nNn { \l__fastacro_run_int - 1 } < \l__fastacro_threshold_int }
+          { \__fastacro_page_add:n { \l__fastacro_seq_pre_tl \acrotranslate {sequentes} } }
+          {
+            \exp_args:Ne \__fastacro_page_add:n
+              { -- \exp_not:N \__fastacro_page_name:n { \exp_not:V \l__fastacro_name_tl } }
+          }
+      }
+  }
+\cs_new_protected:Npn \__fastacro_page_add:n #1
+  {
+    \seq_put_right:Nx \l__fastacro_tmp_seq
+      {
+        \exp_not:N \__fastacro_page_name:n { \exp_not:V \l__fastacro_value_tl }
+        \exp_not:n {#1}
+      }
+  }
+
+% ---------------------------------------------------------------------------
+% translations
+\cs_new:Npn \acrotranslate #1
+  {
+    \tl_if_empty:NTF \l__fastacro_language_tl
+      { \GetTranslation {fastacro-#1} }
+      { \GetTranslationFor { \l__fastacro_language_tl } {fastacro-#1} }
+  }
+\cs_new_protected:Npn \DeclareAcroTranslation #1#2
+  {
+    \keyval_parse:nnn
+      { \msg_error:nnn {fastacro} {translation-value} }
+      { \__fastacro_translation:nnn {#1} }
+      {#2}
+  }
+\cs_new_protected:Npn \__fastacro_translation:nnn #1#2#3
+  { \declaretranslation {#2} {fastacro-#1} {#3} }
+\cs_new_protected:Npn \AddAcroTranslations #1#2
+  {
+    \keyval_parse:nnn
+      { \msg_error:nnn {fastacro} {translation-value} }
+      { \__fastacro_translation_add:nnn {#1} }
+      {#2}
+  }
+\cs_new_protected:Npn \__fastacro_translation_add:nnn #1#2#3
+  { \declaretranslation {#1} {fastacro-#2} {#3} }
+
+\DeclareAcroTranslation {list-name}
+  {
+    Fallback = Acronyms , English = Acronyms , French = Acronymes ,
+    German = Abk\"urzungen , Italian = Acronimi , Portuguese = Acr\'onimos ,
+    Spanish = Siglas , Catalan = Sigles
+  }
+\DeclareAcroTranslation {page}
+  {
+    Fallback = p\abbrdot , English = p\abbrdot , French = p\abbrdot ,
+    German = S\abbrdot , Italian = p\abbrdot , Portuguese = p\abbrdot ,
+    Spanish = p\'ag\abbrdot , Catalan = p\`ag\abbrdot
+  }
+\DeclareAcroTranslation {pages}
+  {
+    Fallback = pp\abbrdot , English = pp\abbrdot , French = p\abbrdot ,
+    German = S\abbrdot , Italian = pp\abbrdot , Portuguese = pp\abbrdot ,
+    Spanish = p\'ags\abbrdot , Catalan = p\`ag\abbrdot
+  }
+\DeclareAcroTranslation {sequens}
+  {
+    Fallback = f\abbrdot , English = f\abbrdot , French = sq\abbrdot ,
+    German = f\abbrdot , Italian = s\abbrdot , Portuguese = s\abbrdot ,
+    Spanish = s\abbrdot , Catalan = seq\abbrdot
+  }
+\DeclareAcroTranslation {sequentes}
+  {
+    Fallback = ff\abbrdot , English = ff\abbrdot , French = sqq\abbrdot ,
+    German = ff\abbrdot , Italian = ss\abbrdot , Portuguese = ss\abbrdot ,
+    Spanish = ss\abbrdot , Catalan = et~seq\abbrdot
+  }
+\DeclareAcroTranslation {also}
+  {
+    Fallback = also , English = also , French = aussi , German = auch ,
+    Italian = anche , Portuguese = tamb\'em , Spanish = tambi\'en , Catalan = tamb\'e
+  }
+\DeclareAcroTranslation {or}
+  {
+    Fallback = or , English = or , French = ou , German = oder ,
+    Italian = o , Portuguese = ou , Spanish = o , Catalan = o
+  }
+\DeclareAcroTranslation {and}
+  {
+    Fallback = and , English = and , French = et , German = und ,
+    Italian = e , Portuguese = e , Spanish = y , Catalan = i
+  }
+
+% ---------------------------------------------------------------------------
+% text for bookmarks: \acsimple {template} {id}, expandable
+\cs_new:Npn \acsimple #1#2
+  {
+    \cs_if_exist:cTF {fa/pdf/#1}
+      { \__fastacro_with_id:Nn \__fastacro_simple:nn {#2} {#1} }
+      { \msg_expandable_error:nnn {fastacro} {pdf-template} {#1} }
+  }
+\cs_new:Npn \__fastacro_simple:nn #1#2 { \use:c {fa/pdf/#2} {#1} }
+% #1: id, #2: short, alt or long
+\cs_new:Npn \__fastacro_pdf:nn #1#2
+  {
+    \str_case:nn {#2}
+      {
+        {short} { \__fastacro_get:nn {#1} {pdfstring} }
+        {long}  { \__fastacro_get:nn {#1} {long} }
+        {alt}
+          {
+            \__fastacro_if_set:nnTF {#1} {alt}
+              { \__fastacro_get:nn {#1} {alt} } { \__fastacro_get:nn {#1} {pdfstring} }
+          }
+      }
+  }
+\cs_new:Npn \__fastacro_pdf_plural:nn #1#2
+  {
+    \__fastacro_if_set:nnTF {#1} {#2-plural-form}
+      { \__fastacro_get:nn {#1} {#2-plural-form} }
+      { \__fastacro_pdf:nn {#1} {#2} \__fastacro_get:nn {#1} {#2-plural} }
+  }
+\cs_new:Npn \__fastacro_pdf_indefinite:nn #1#2
+  { \__fastacro_get:nn {#1} {#2-indefinite} \c_space_tl \__fastacro_pdf:nn {#1} {#2} }
+% #1, #2: name in lower and upper case, #3: first part, #4: code for the rest
+\cs_set_protected:Npn \__fastacro_tmp:w #1#2#3#4#5
+  {
+    \cs_new:cpn {fa/pdf/#1}              ##1 { \__fastacro_pdf:nn {##1} {#3} #4 }
+    \cs_new:cpn {fa/pdf/#2}              ##1
+      { \text_titlecase_first:e { \__fastacro_pdf:nn {##1} {#3} } #4 }
+    \cs_new:cpn {fa/pdf/indef-#1}        ##1 { \__fastacro_pdf_indefinite:nn {##1} {#3} #4 }
+    \cs_new:cpn {fa/pdf/Indef-#1}        ##1
+      { \text_titlecase_first:e { \__fastacro_pdf_indefinite:nn {##1} {#3} } #4 }
+    \cs_new:cpn {fa/pdf/#1-plural}       ##1 { \__fastacro_pdf_plural:nn {##1} {#3} #5 }
+    \cs_new:cpn {fa/pdf/#2-plural}       ##1
+      { \text_titlecase_first:e { \__fastacro_pdf_plural:nn {##1} {#3} } #5 }
+  }
+\__fastacro_tmp:w {short} {Short} {short} { } { }
+\__fastacro_tmp:w {first} {First} {short} { } { }
+\__fastacro_tmp:w {long}  {Long}  {long}  { } { }
+\__fastacro_tmp:w {alt}   {Alt}   {alt}   { } { }
+\__fastacro_tmp:w {long-short} {Long-short} {long}
+  { \c_space_tl ( \__fastacro_pdf:nn {#1} {short} ) }
+  { \c_space_tl ( \__fastacro_pdf_plural:nn {#1} {short} ) }
+\__fastacro_tmp:w {short-long} {Short-long} {short}
+  { \c_space_tl ( \__fastacro_pdf:nn {#1} {long} ) }
+  { \c_space_tl ( \__fastacro_pdf_plural:nn {#1} {long} ) }
+
+\cs_new_protected:Npn \__fastacro_pdf_command:Nn #1#2
+  {
+    \cs_set:Npn #1 ##1
+      { \str_if_eq:nnTF {##1} {*} { \acsimple {#2} } { \acsimple {#2} {##1} } }
+  }
+
+\hook_gput_code:nnn {begindocument} {fastacro}
+  {
+    \@ifpackageloaded {hyperref}
+      {
+        \bool_set_true:N \l__fastacro_hyper_bool
+        \pdfstringdefDisableCommands
+          {
+            \clist_map_inline:nn
+              {
+                \ac{first} , \iac{indef-first} , \Ac{First} , \Iac{Indef-first} ,
+                \acs{short} , \iacs{indef-short} , \Acs{Short} , \Iacs{Indef-short} ,
+                \acl{long} , \iacl{indef-long} , \Acl{Long} , \Iacl{Indef-long} ,
+                \aca{alt} , \iaca{indef-alt} , \Aca{Alt} , \Iaca{Indef-alt} ,
+                \acp{first-plural} , \Acp{First-plural} ,
+                \acsp{short-plural} , \Acsp{Short-plural} ,
+                \aclp{long-plural} , \Aclp{Long-plural} ,
+                \acap{alt-plural} , \Acap{Alt-plural}
+              }
+              { \__fastacro_pdf_command:Nn #1 }
+            \cs_set:Npn \@ { }
+          }
+        \@ifpackageloaded {accsupp}
+          {
+            \bool_if:NT \l__fastacro_accsupp_use_bool
+              { \bool_set_true:N \l__fastacro_accsupp_bool }
+          } { }
+      } { }
+    \bool_lazy_all:nT
+      {
+        { \l__fastacro_links_bool }
+        { \l__fastacro_barriers_bool }
+        { ! \l__fastacro_usage_local_bool }
+      }
+      { \msg_warning:nn {fastacro} {local-links} }
+  }
+
+% ---------------------------------------------------------------------------
+% places where an acronym must not count as used
+\clist_map_inline:nn
+  { floats , lists , tabularx , tabu , ltxtable , caption , maketitle , longtable }
+  {
+    \bool_new:c {l__fastacro_patch_#1_bool}
+    \keys_define:nn {fastacro}
+      {
+        patch/#1 .bool_set:c = {l__fastacro_patch_#1_bool} ,
+        patch/#1 .initial:n = true ,
+      }
+  }
+% #1: name, #2: command that must exist, #3: code that ends with an error branch
+\cs_new_protected:Npn \__fastacro_patch:nNn #1#2#3
+  {
+    \bool_if:cT {l__fastacro_patch_#1_bool}
+      { \cs_if_exist:NT #2 { #3 { } { \msg_warning:nnn {fastacro} {patch} {#1} } } }
+  }
+\hook_gput_code:nnn {begindocument/before} {fastacro}
+  {
+    \__fastacro_patch:nNn {maketitle} \maketitle { \pretocmd \maketitle { \acswitchoff } }
+    \__fastacro_patch:nNn {maketitle} \maketitle { \apptocmd \maketitle { \acswitchon } }
+    \__fastacro_patch:nNn {floats} \@floatboxreset
+      { \apptocmd \@floatboxreset { \acswitchoff } }
+    \__fastacro_patch:nNn {tabularx} \TX@trial
+      {
+        \patchcmd \TX@trial { \let\hbadness\@tempcnta }
+          { \acswitchoff \let\hbadness\@tempcnta }
+      }
+    \__fastacro_patch:nNn {ltxtable} \LTXtable
+      { \patchcmd \LTXtable { \input } { \acswitchoff \input } }
+    \bool_if:NT \l__fastacro_patch_lists_bool
+      {
+        \clist_map_inline:nn { toc , lof , lot }
+          { \addtocontents {#1} { \acswitchoff } }
+      }
+    \bool_if:NT \l__fastacro_patch_caption_bool
+      {
+        \cs_if_exist:NT \caption@prepareslc
+          { \tl_gput_right:Nn \caption@prepareslc { \acswitchoff } }
+      }
+    \bool_if:NT \l__fastacro_patch_tabu_bool
+      {
+        \cs_if_exist:NT \tabuDisableCommands
+          { \tabuDisableCommands { \acswitchoff } }
+      }
+  }
+
+% ---------------------------------------------------------------------------
+% style files
+\NewDocumentCommand \AcroStyle { s m O{} }
+  { \IfBooleanT {#1} { \ExplSyntaxOn } }
+\cs_new_protected:Npn \acroloadstyle #1
+  {
+    \clist_map_inline:nn {#1}
+      {
+        \file_if_exist:nTF {acro.style.##1.code.tex}
+          {
+            \use:e
+              {
+                \exp_not:n { \makeatletter \file_input:n {acro.style.##1.code.tex} }
+                \exp_not:N \ExplSyntaxOff
+                \char_set_catcode:nn { `\exp_not:N \@ } { \char_value_catcode:n {`\@} }
+              }
+          }
+          { \msg_error:nnn {fastacro} {style-missing} {##1} }
+      }
+  }
+
+% ---------------------------------------------------------------------------
+% definitions
+\DeclareAcroEnding {plural} {s} {s}
+\DeclareAcroArticle {indefinite} {a}
+
+% #1: suffix of the command names, #2: template, #3: extra setup, #4: extra
+% suffix of the plural commands
+\cs_set_protected:Npn \__fastacro_tmp:w #1#2#3
+  {
+    \use:e
+      {
+        \NewAcroCommand \exp_not:c {ac#1}   {m} { \exp_not:n { #3 \UseAcroTemplate {#2} } {##1} }
+        \NewAcroCommand \exp_not:c {ac#1p}  {m}
+          { \exp_not:n { #3 \acroplural \UseAcroTemplate {#2} } {##1} }
+        \NewAcroCommand \exp_not:c {iac#1}  {m}
+          { \exp_not:n { #3 \acroindefinite \UseAcroTemplate {#2} } {##1} }
+        \NewAcroCommand \exp_not:c {Ac#1}   {m}
+          { \exp_not:n { #3 \acroupper \UseAcroTemplate {#2} } {##1} }
+        \NewAcroCommand \exp_not:c {Ac#1p}  {m}
+          { \exp_not:n { #3 \acroplural \acroupper \UseAcroTemplate {#2} } {##1} }
+        \NewAcroCommand \exp_not:c {Iac#1}  {m}
+          { \exp_not:n { #3 \acroupper \acroindefinite \UseAcroTemplate {#2} } {##1} }
+      }
+  }
+\__fastacro_tmp:w { }  {first} { }
+\__fastacro_tmp:w {s}  {short} { }
+\__fastacro_tmp:w {l}  {long}  { }
+\__fastacro_tmp:w {a}  {alt}   { }
+\__fastacro_tmp:w {f}  {first} { \acrofull }
+\NewAcroCommand \acshow {m} { \acrodonotuse \UseAcroTemplate {show} {#1} }
+
+% acronym templates
+\NewAcroTemplate {long-short}
+  {
+    \acroiffirstTF
+      {
+        \acrowrite {long} \acspace
+        (
+          \acroifT {foreign} { \acrowrite {foreign} ,~ }
+          \acrowrite {short}
+          \acroifT {alt} { ~ \acrotranslate {or} ~ \acrowrite {alt} }
+          \acrogroupcite
+        )
+      }
+      { \acrowrite {short} }
+  }
+\cs_new_protected:Npn \__fastacro_long_part:
+  {
+    \acroifT {alt} { \acrotranslate {or} ~ \acrowrite {alt} ,~ }
+    \acroifT {foreign} { \acrowrite {foreign} ,~ }
+    \acrowrite {long}
+    \acrogroupcite
+  }
+\NewAcroTemplate {short-long}
+  {
+    \acrowrite {short}
+    \acroiffirstT { \c_space_tl ( \__fastacro_long_part: ) }
+  }
+\NewAcroTemplate {footnote}
+  {
+    \acrowrite {short}
+    \acroiffirstT { \acfootnote { \__fastacro_long_part: \acroendfootnote } }
+  }
+\NewAcroTemplate {long}   { \acrowrite {long} }
+\NewAcroTemplate {single} { \acrowrite {single} }
+\NewAcroTemplate {short}  { \acrowrite {short} }
+\NewAcroTemplate {alt}    { \acroifTF {alt} { \acrowrite {alt} } { \acrowrite {short} } }
+\NewAcroTemplate {show}
+  {
+    \iow_term:x { ^^J The~acronym~`\AcronymID'~has~these~properties: }
+    \AcroPropertiesMap { \acroshow {##1} }
+  }
+
+% heading templates
+\NewAcroTemplate [heading] {none} { }
+\clist_map_inline:nn { section , chapter , addsec , addchap }
+  {
+    \cs_if_exist:cT {#1}
+      {
+        \use:e
+          {
+            \NewAcroTemplate [heading] {#1}  { \exp_not:c {#1}  { \exp_not:N \acrolistname } }
+            \NewAcroTemplate [heading] {#1*} { \exp_not:c {#1} * { \exp_not:N \acrolistname } }
+          }
+      }
+  }
+
+% list templates
+\cs_new_protected:Npn \__fastacro_entry_short:
+  { \acrowrite {short} \acroifT {alt} {/} \acrowrite {alt} }
+\cs_new_protected:Npn \__fastacro_entry_long:
+  {
+    \acrowrite {list}
+    \acroifanyT {foreign,extra} {~(}
+    \acrowrite {foreign}
+    \acroifallT {foreign,extra} {,~}
+    \acrowrite {extra}
+    \acroifanyT {foreign,extra} {)}
+  }
+\cs_new_protected:Npn \__fastacro_entry_pages:
+  {
+    \acropagefill
+    \acropages
+      { \acrotranslate {page} \nobreakspace }
+      { \acrotranslate {pages} \nobreakspace }
+  }
+% #1: end of a row
+\cs_new_protected:Npn \__fastacro_rows:n #1
+  {
+    \acronymsmapF
+      {
+        \AcroAddRow
+          { \__fastacro_entry_short: & \__fastacro_entry_long: \__fastacro_entry_pages: #1 }
+      }
+      { \AcroRerun }
+  }
+\cs_new_protected:Npn \__fastacro_list_head: { \acroheading \acropreamble }
+
+\NewAcroTemplate [list] {description}
+  {
+    \__fastacro_list_head:
+    \begin {description}
+      \acronymsmapF
+        {
+          \item [ \__fastacro_entry_short: ]
+            \__fastacro_entry_long: \__fastacro_entry_pages:
+        }
+        { \item \AcroRerun }
+    \end {description}
+  }
+\cs_new_protected:Npn \__fastacro_table:nn #1#2
+  {
+    \NewAcroTemplate [list] {#1}
+      {
+        \AcroNeedPackage {array #2}
+        \__fastacro_rows:n { \tabularnewline }
+        \__fastacro_list_head:
+        \par \noindent
+        \exp_args:NnV \begin {#1} \l__fastacro_colspec_tl
+          \AcronymTable
+        \end {#1}
+        \str_if_eq:nnT {#1} {longtable} { \addtocounter {table} {-1} }
+      }
+  }
+\__fastacro_table:nn {tabular} { }
+\__fastacro_table:nn {longtable} {,longtable}
+\__fastacro_table:nn {supertabular} {,supertabular}
+\NewAcroTemplate [list] {xltabular}
+  {
+    \AcroNeedPackage {xltabular}
+    \__fastacro_rows:n { \tabularnewline }
+    \__fastacro_list_head:
+    \par \noindent
+    \begin {xltabular} {\linewidth} {>{\bfseries}lX}
+      \AcronymTable
+    \end {xltabular}
+  }
+\hook_gput_code:nnn {package/tabularray/after} {fastacro}
+  {
+    \NewTblrTheme {fastacro} { \DefTblrTemplate {foot} {default} {} }
+    \NewTblrEnviron {actblr}
+    \SetTblrOuter [actblr]
+      { long , expand = \AcronymTable , theme = fastacro , entry = none , label = none }
+    \SetTblrInner [actblr] { rowsep = 0pt }
+  }
+\NewAcroTemplate [list] {tabularray}
+  {
+    \AcroNeedPackage {tabularray}
+    \__fastacro_rows:n { \strut \\ }
+    \__fastacro_list_head:
+    \par \noindent
+    \begin {actblr} { colspec = {lX[l]} , column{1} = { font = \bfseries } }
+      \AcronymTable
+    \end {actblr}
+  }
+\cs_if_exist:NT \l@figure { \cs_new_eq:NN \l@acro \l@figure }
+\NewAcroTemplate [list] {lof}
+  {
+    \__fastacro_list_head:
+    \acronopagerange
+    \acroneedpages
+    \acronymsmapF
+      {
+        \contentsline {acro}
+          { \numberline { \__fastacro_entry_short: } { \__fastacro_entry_long: } }
+          { \acropages { } { } } { }
+      }
+      { \AcroRerun }
+  }
+\NewAcroTemplate [list] {toc}
+  {
+    \__fastacro_list_head:
+    \acronopagerange
+    \acroneedpages
+    \acronymsmapF
+      {
+        \contentsline { \acroifchapterTF {chapter} {section} }
+          { \__fastacro_entry_short: } { } { }
+        \contentsline { \acroifchapterF {sub} section }
+          { \__fastacro_entry_long: } { \acropages { } { } } { }
+      }
+      { \AcroRerun }
+  }
+
+% credit line for professional work, see the license
+\NewDocumentCommand \fastacrocredit {}
+  { Acronyms~typeset~with~fastacro~by~Lexiq~(\texttt{fastacro.lexiq.app}) }
+
+% ---------------------------------------------------------------------------
+% package options are those of \acsetup; the load-time options of acro are
+% accepted and have no effect
+\keys_define:nn {fastacro}
+  {
+    version .code:n = , debug .code:n = , upgrade .code:n = , final .code:n =
+  }
+\ProcessKeyOptions [fastacro]
+\endinput
