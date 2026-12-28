@@ -1,0 +1,58 @@
+Lexiq Attribution License, version 1.0
+
+Copyright (c) 2026 Lexiq (https://lexiq.app)
+
+"The Software" is the fastacro package and every file distributed with it.
+
+1. Permission
+
+Anyone may use, copy, change, publish and distribute the Software, free of
+charge and for any purpose, including commercial ones, as long as the
+conditions below are met.
+
+2. Personal, academic and research use
+
+You need not give credit when you use the Software for personal work, study,
+teaching or research. This covers notes, theses, dissertations, papers, grant
+proposals and books that report on research, and it holds no matter who
+publishes them.
+
+3. Professional use
+
+If you use the Software for other work that you or your organisation are paid
+for, such as client documents, commercial publications, company documentation
+or a product or service, give credit once, in a place where readers or users
+can reasonably find it. A colophon, an acknowledgement, a credits page, a
+README or a website will do. The credit must name the Software and Lexiq, for
+example:
+
+    Acronyms typeset with fastacro by Lexiq (https://fastacro.lexiq.app)
+
+The command \fastacrocredit prints such a line.
+
+4. Reuse of the code
+
+If you distribute the Software, or work that contains or is derived from its
+code, changed or not, then for any purpose
+
+  a. keep this license and the copyright notice above with the code,
+  b. credit fastacro by Lexiq with a link to https://fastacro.lexiq.app, and
+  c. say so if you changed the code, and do not call a changed version
+     "fastacro".
+
+This license does not extend to your own code, and it places no other
+condition on documents typeset with the Software.
+
+5. No endorsement
+
+Credit must not suggest that Lexiq endorses you or your work.
+
+6. No warranty
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
