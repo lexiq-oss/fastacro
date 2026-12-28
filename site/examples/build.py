@@ -45,9 +45,18 @@ E.~Hairer et al. \emph{Solving Ordinary Differential Equations~I}.\end{thebiblio
 The car carries two \ac{lidar} units.
 Each \ac{lidar} unit scans the road."""),
     dict(id="list", code=r"""\acsetup{pages/display = all}
-\DeclareAcronym{gpu}{short = GPU, long = graphics processing unit}
-\DeclareAcronym{cnn}{short = CNN, long = convolutional network}
-\DeclareAcronym{api}{short = API, long = application interface}
+\DeclareAcronym{gpu}{
+  short = GPU ,
+  long = graphics processing unit
+}
+\DeclareAcronym{cnn}{
+  short = CNN ,
+  long = convolutional network
+}
+\DeclareAcronym{api}{
+  short = API ,
+  long = application interface
+}
 
 \ac{gpu} \ac{cnn} \newpage \ac{cnn} \ac{api}
 \printacronyms"""),
