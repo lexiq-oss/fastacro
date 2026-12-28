@@ -5,9 +5,10 @@ import html, json, pathlib, re, shutil, sys
 site = pathlib.Path(__file__).resolve().parent
 root, out = site.parent, pathlib.Path(sys.argv[1])
 shutil.rmtree(out, ignore_errors=True)
-shutil.copytree(site, out, ignore=shutil.ignore_patterns("*.py", "code.json", ".DS_Store"))
+shutil.copytree(site, out, ignore=shutil.ignore_patterns("*.py", "code.json", "icons", ".DS_Store"))
 shutil.copy(root / "fastacro.sty", out)
 shutil.copy(root / "doc" / "fastacro-doc.pdf", out)
+shutil.copy(site / "icons" / "LICENSE", out / "icons-license.txt")
 (out / ".nojekyll").touch()
 (out / "CNAME").write_text("fastacro.lexiq.app\n")
 
@@ -19,7 +20,14 @@ def colour(code):
     return re.sub(r'(?<!class="a">)\\[A-Za-z]+', lambda m: f'<span class="c">{m[0]}</span>', code)
 
 
-page = (out / "index.html").read_text()
+def icon(match):
+    """Put a Lucide icon into the page."""
+    svg = (site / "icons" / f"{match[1]}.svg").read_text()
+    shapes = re.search(r"<svg[^>]*>(.*)</svg>", svg, re.S)[1]
+    return f'<svg class="icon {match[1]}" viewBox="0 0 24 24" aria-hidden="true">{" ".join(shapes.split())}</svg>'
+
+
+page = re.sub(r"\{\{icon:([\w-]+)\}\}", icon, (out / "index.html").read_text())
 for name, code in json.loads((site / "examples" / "code.json").read_text()).items():
     page = page.replace("{{%s}}" % name, colour(code))
 assert "{{" not in page

@@ -29,10 +29,17 @@ function draw(times, t) {
     out.textContent = clock(now, now === total);
   }
 }
+function button(text, again) {
+  const b = form.querySelector("button");
+  b.classList.toggle("again", again);
+  b.querySelector(".label").textContent = text;
+}
 function finish() {
   cancelAnimationFrame(frame);
-  draw(chosen(), Infinity);
-  status.textContent = "";
+  const times = chosen();
+  draw(times, Infinity);
+  status.textContent = `acro takes ${Math.round(times.acro / times.fast)} times as long.`;
+  button("Start both builds", false);
 }
 form.addEventListener("change", finish);
 form.addEventListener("submit", (e) => {
@@ -41,6 +48,7 @@ form.addEventListener("submit", (e) => {
   const times = chosen();
   const start = performance.now();
   let told = false;
+  button("Start again", true);
   status.textContent = "";
   const tick = () => {
     const t = (performance.now() - start) / 1000;
@@ -56,15 +64,41 @@ form.addEventListener("submit", (e) => {
 });
 finish();
 
-for (const button of document.querySelectorAll("[data-copy]")) {
-  button.addEventListener("click", async () => {
+for (const copy of document.querySelectorAll("[data-copy]")) {
+  const label = copy.querySelector("span");
+  copy.addEventListener("click", async () => {
+    const code = document.getElementById(copy.dataset.copy);
     try {
-      await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
-      button.textContent = "Copied";
+      await navigator.clipboard.writeText(code.textContent);
+      label.textContent = "Copied";
+      copy.classList.add("done");
     } catch {
-      button.textContent = "Press Ctrl+C";
-      getSelection().selectAllChildren(document.getElementById(button.dataset.copy));
+      label.textContent = "Press Ctrl+C";
+      getSelection().selectAllChildren(code);
     }
-    setTimeout(() => (button.textContent = "Copy"), 2000);
+    setTimeout(() => { label.textContent = "Copy"; copy.classList.remove("done"); }, 2000);
+  });
+}
+
+// Example tabs. Without JavaScript every example is visible.
+document.documentElement.classList.add("js");
+const tabs = [...document.querySelectorAll("[role=tab]")];
+function show(tab) {
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute("aria-selected", on);
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute("aria-controls")).classList.toggle("on", on);
+  }
+}
+for (const [i, tab] of tabs.entries()) {
+  tab.addEventListener("click", () => show(tab));
+  tab.addEventListener("keydown", (e) => {
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length];
+    show(next);
+    next.focus();
   });
 }
