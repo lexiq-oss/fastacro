@@ -85,5 +85,5 @@ for ex in EXAMPLES:
         n = re.search(r"Pages:\s+(\d+)", run("pdfinfo", "t.pdf", cwd=d)).group(1)
         run("pdfseparate", "-f", n, "-l", n, "t.pdf", "last.pdf", cwd=d)
         run("pdfcrop", "last.pdf", "c.pdf", cwd=d)
-        run("pdftocairo", "-svg", "c.pdf", str(here / f"{ex['id']}.svg"), cwd=d)
+        run("pdftocairo", "-svg", "c.pdf", str(here.parent / "assets" / f"{ex['id']}.svg"), cwd=d)
 (here / "code.json").write_text(json.dumps({ex["id"]: ex["code"] for ex in EXAMPLES}, indent=1) + "\n")

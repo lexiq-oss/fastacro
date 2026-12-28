@@ -3,239 +3,111 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>fastacro: fast acronyms for LaTeX</title>
-<meta name="description" content="A LaTeX acronym package with the interface of acro. Change one line and a 300-page book with 500 acronyms builds in about two seconds.">
+<meta name="theme-color" content="#8976cd">
+<title>fastacro: fast acronyms for LaTeX, a drop-in replacement for acro</title>
+<meta name="description" content="A LaTeX acronym package with the interface of acro. Change one line, and a 300-page book with 500 acronyms builds in about two seconds per run.">
 <link rel="canonical" href="https://fastacro.lexiq.app/">
-<meta property="og:title" content="fastacro: fast acronyms for LaTeX">
-<meta property="og:description" content="Change one line. Your acronyms look the same and your book builds in seconds.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="fastacro">
+<meta property="og:title" content="fastacro: fast acronyms for LaTeX, a drop-in replacement for acro">
+<meta property="og:description" content="A LaTeX acronym package with the interface of acro. Change one line, and a 300-page book with 500 acronyms builds in about two seconds per run.">
 <meta property="og:url" content="https://fastacro.lexiq.app/">
 <meta property="og:image" content="https://fastacro.lexiq.app/social.png">
-<meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#b9a9f0" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#2e2159" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="favicon.ico" sizes="32x32">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="preload" href="fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/lexend.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/lexend.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/fastacro.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "fastacro", "url": "https://fastacro.lexiq.app/", "codeRepository": "https://github.com/lexiq-oss/fastacro", "programmingLanguage": "LaTeX", "description": "A LaTeX acronym package with the interface of acro. Change one line, and a 300-page book with 500 acronyms builds in about two seconds per run.", "license": "https://github.com/lexiq-oss/fastacro/blob/main/LICENSE", "publisher": {"@type": "Organization", "name": "Lexiq", "url": "https://lexiq.app"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Will my acro document work without changes?", "acceptedAnswer": {"@type": "Answer", "text": "If it uses acro version 3, yes: the commands, options and properties have the same names. The older version 2 interface and acro's internal \\acro_…:n functions are not included, so stay with acro if you depend on those."}}, {"@type": "Question", "name": "Can I use it on Overleaf?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Upload fastacro.sty to your project, next to your main file. It is not part of TeX Live yet, so Overleaf does not have it built in."}}, {"@type": "Question", "name": "Which LaTeX do I need?", "acceptedAnswer": {"@type": "Answer", "text": "LaTeX from June 2022 or later, with pdfLaTeX, XeLaTeX or LuaLaTeX."}}, {"@type": "Question", "name": "Why is acro slow with many acronyms?", "acceptedAnswer": {"@type": "Answer", "text": "Each time acro sets a property, it searches a list of every acronym's value and then removes duplicates from it. That happens about a hundred times per declaration, and again on every \\ac. fastacro looks each value up directly."}}, {"@type": "Question", "name": "Is any output different?", "acceptedAnswer": {"@type": "Answer", "text": "The finished pages match. On purpose, the first run already prints short forms, and acronyms work in uppercase running heads. The manual lists every difference."}}, {"@type": "Question", "name": "Is it free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Personal, academic and research work needs no credit. Professional work needs one credit line, which \\fastacrocredit prints. If you reuse the code, keep the license and link to fastacro."}}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-
-<header class="hero">
-  <nav aria-label="Main">
-    <a class="brand" href="https://github.com/lexiq-oss"><picture><source media="(prefers-color-scheme: dark)" srcset="lockup-on-dark.svg"><img src="lockup-black.svg" alt="lexiq-oss"></picture></a>
-    <div class="links">
-      <a class="wide" href="#speed">Speed</a>
-      <a class="wide" href="#features">Features</a>
-      <a class="wide" href="#install">Install</a>
-      <a href="fastacro-doc.pdf">Manual</a>
-      <a class="button small" href="https://github.com/lexiq-oss/fastacro">{{icon:github}}<span>GitHub</span></a>
-    </div>
-  </nav>
-
-  <h1 aria-label="\usepackage{fastacro}"><span aria-hidden="true">\usepackage{<ins>fast</ins>acro}</span></h1>
-
-  <div class="pitch">
-    <p>Acronyms for LaTeX, without the wait. Change this one line and your <code>acro</code> document builds in seconds, with the same pages at the end.</p>
-    <p class="actions">
-      <a class="button" href="fastacro.sty" download>{{icon:download}}Download fastacro.sty</a>
-      <a class="button second" href="fastacro-doc.pdf">{{icon:book-text}}Read the manual</a>
-    </p>
-  </div>
-
-  <div class="window" id="examples">
-    <div class="tabs" role="tablist" aria-label="Examples">
-      <button type="button" role="tab" id="tab-first" aria-controls="ex-first" aria-selected="true">{{icon:text-cursor-input}}<span>First use</span></button>
-      <button type="button" role="tab" id="tab-plural" aria-controls="ex-plural" aria-selected="false" tabindex=-1>{{icon:copy-plus}}<span>Plurals</span></button>
-      <button type="button" role="tab" id="tab-cite" aria-controls="ex-cite" aria-selected="false" tabindex=-1>{{icon:quote}}<span>Citations</span></button>
-      <button type="button" role="tab" id="tab-footnote" aria-controls="ex-footnote" aria-selected="false" tabindex=-1>{{icon:superscript}}<span>Footnotes</span></button>
-      <button type="button" role="tab" id="tab-list" aria-controls="ex-list" aria-selected="false" tabindex=-1>{{icon:list-ordered}}<span>List</span></button>
-    </div>
-    <div class="panels">
-      <div class="panel on" role="tabpanel" id="ex-first" aria-labelledby="tab-first">
-        <pre tabindex="0"><code>{{first}}</code></pre>
-        <div class="desk"><div class="sheet"><img src="examples/first.svg" alt="We used magnetic resonance imaging (MRI) at both sites. The MRI data took a week to clean."></div></div>
-        <p class="bar">{{icon:circle-check}}<span>The first use prints the full form. Later uses print the short one.</span></p>
-      </div>
-      <div class="panel" role="tabpanel" id="ex-plural" aria-labelledby="tab-plural">
-        <pre tabindex="0"><code>{{plural}}</code></pre>
-        <div class="desk"><div class="sheet"><img src="examples/plural.svg" alt="Members of Parliament (MPs) vote on Monday. An MP may abstain, but most MPs do not."></div></div>
-        <p class="bar">{{icon:circle-check}}<span>Irregular plurals, a or an, and a capital at the start of a sentence.</span></p>
-      </div>
-      <div class="panel" role="tabpanel" id="ex-cite" aria-labelledby="tab-cite">
-        <pre tabindex="0"><code>{{cite}}</code></pre>
-        <div class="desk"><div class="sheet"><img src="examples/cite.svg" alt="Each ordinary differential equation (ODE, [1, ch. 2]) has one solution. We solve the ODE with a fixed step. A reference list follows."></div></div>
-        <p class="bar">{{icon:circle-check}}<span>The source appears with the first use and stays out of the way after that.</span></p>
-      </div>
-      <div class="panel" role="tabpanel" id="ex-footnote" aria-labelledby="tab-footnote">
-        <pre tabindex="0"><code>{{footnote}}</code></pre>
-        <div class="desk"><div class="sheet"><img src="examples/footnote.svg" alt="The car carries two LiDAR units, with a footnote that reads: light detection and ranging. Each LiDAR unit scans the road."></div></div>
-        <p class="bar">{{icon:circle-check}}<span>The full form moves to a footnote. You can also write your own style.</span></p>
-      </div>
-      <div class="panel" role="tabpanel" id="ex-list" aria-labelledby="tab-list">
-        <pre tabindex="0"><code>{{list}}</code></pre>
-        <div class="desk"><div class="sheet"><img src="examples/list.svg" alt="A list headed Acronyms: API application interface, page 2. CNN convolutional network, page 1 and following. GPU graphics processing unit, page 1."></div></div>
-        <p class="bar">{{icon:circle-check}}<span>Sorted, limited to the acronyms you used, with the pages they appear on.</span></p>
-      </div>
-    </div>
-  </div>
-</header>
-
+<header class="bar on-lavender"><div class="top wrap"><a class="logo" href="https://lexiq.app/"><img src="/assets/logo-white.svg" alt="Lexiq" width="160" height="40"></a><nav aria-label="Main"><a class="wide" href="#speed">Speed</a><a class="wide" href="#features">Features</a><a href="/fastacro-doc.pdf">Manual</a><a class="gh" href="https://github.com/lexiq-oss/fastacro">{{icon:github}}<span>GitHub</span></a><a class="pill" href="#install">{{icon:download}}Install</a></nav></div></header>
+<div class="hero"><div class="wrap intro">
+<h1>Fast acronyms for long LaTeX documents</h1>
+<p class="lead">fastacro replaces the acro package. Change one line, and a 300-page book with 500 acronyms takes about two seconds per run.</p>
+<p class="cta"><a class="button" href="/fastacro.sty" download>{{icon:download}}Download fastacro.sty</a> <a class="alt" href="#install">How to install it</a></p>
+</div></div>
 <main id="main">
-<section id="speed" aria-labelledby="race-title">
-  <div class="top">
-    <h2 id="race-title">The same 30 pages, twice</h2>
-    <p>Pick how many acronyms the document declares and start both builds. The clocks replay times we measured, at full length.</p>
-  </div>
+<div class="wrap stage"><div class="lift"><div class="window">
+<div class="side" role="tablist" aria-label="Examples" aria-orientation="vertical"><button type="button" role="tab" id="tab-first" aria-controls="ex-first" aria-selected="true" data-says="The first use prints the full form. Later uses print the short one.">{{icon:text-cursor-input}}First use</button><button type="button" role="tab" id="tab-plural" aria-controls="ex-plural" aria-selected="false" data-says="Irregular plurals, a or an, and a capital at the start of a sentence." tabindex=-1>{{icon:copy-plus}}Plurals</button><button type="button" role="tab" id="tab-cite" aria-controls="ex-cite" aria-selected="false" data-says="The source appears with the first use and stays out of the way after that." tabindex=-1>{{icon:quote}}Citations</button><button type="button" role="tab" id="tab-footnote" aria-controls="ex-footnote" aria-selected="false" data-says="The full form moves to a footnote. You can also write your own style." tabindex=-1>{{icon:superscript}}Footnotes</button><button type="button" role="tab" id="tab-list" aria-controls="ex-list" aria-selected="false" data-says="Sorted, limited to the acronyms you used, with the pages they appear on." tabindex=-1>{{icon:list-ordered}}List of acronyms</button></div>
+<div class="panels">
+<div class="panel on" role="tabpanel" id="ex-first" aria-labelledby="tab-first"><pre tabindex="0"><code>{{first}}</code></pre><div class="desk"><div class="sheet"><img src="/assets/first.svg" alt="We used magnetic resonance imaging (MRI) at both sites. The MRI data took a week to clean."></div></div></div>
+<div class="panel" role="tabpanel" id="ex-plural" aria-labelledby="tab-plural"><pre tabindex="0"><code>{{plural}}</code></pre><div class="desk"><div class="sheet"><img src="/assets/plural.svg" alt="Members of Parliament (MPs) vote on Monday. An MP may abstain, but most MPs do not."></div></div></div>
+<div class="panel" role="tabpanel" id="ex-cite" aria-labelledby="tab-cite"><pre tabindex="0"><code>{{cite}}</code></pre><div class="desk"><div class="sheet"><img src="/assets/cite.svg" alt="Each ordinary differential equation (ODE, [1, ch. 2]) has one solution. We solve the ODE with a fixed step. A reference list follows."></div></div></div>
+<div class="panel" role="tabpanel" id="ex-footnote" aria-labelledby="tab-footnote"><pre tabindex="0"><code>{{footnote}}</code></pre><div class="desk"><div class="sheet"><img src="/assets/footnote.svg" alt="The car carries two LiDAR units, with a footnote that reads: light detection and ranging. Each LiDAR unit scans the road."></div></div></div>
+<div class="panel" role="tabpanel" id="ex-list" aria-labelledby="tab-list"><pre tabindex="0"><code>{{list}}</code></pre><div class="desk"><div class="sheet"><img src="/assets/list.svg" alt="A list headed Acronyms: API application interface, page 2. CNN convolutional network, page 1 and following. GPU graphics processing unit, page 1."></div></div></div>
+</div>
+</div><svg class="peel" viewBox="262 262 210 210" aria-hidden="true"><path fill="#b9a9f0" d="M456 303C410 306 380 306 352 312C324 318 318 324 312 352C306 380 306 410 303 456Q303 470 316 466C384 444 444 384 466 316Q470 303 456 303Z"/></svg></div>
+<p class="says" role="status">The first use prints the full form. Later uses print the short one.</p></div>
 
-  <div class="race">
-    <form class="controls">
-      <fieldset>
-        <legend>Acronyms</legend>
-        <label><input type="radio" name="n" value="25"><span>25</span></label>
-        <label><input type="radio" name="n" value="50"><span>50</span></label>
-        <label><input type="radio" name="n" value="100" checked><span>100</span></label>
-        <label><input type="radio" name="n" value="200"><span>200</span></label>
-        <label><input type="radio" name="n" value="500"><span>500</span></label>
-      </fieldset>
-      <button class="button" type="submit"><span class="i-play">{{icon:play}}</span><span class="i-again">{{icon:rotate-ccw}}</span><span class="label">Start both builds</span></button>
-    </form>
-    <div class="lane fast" data-lane="fast">
-      <h3>fastacro</h3>
-      <div class="pages" aria-hidden="true"></div>
-      <p class="clock"><output>0.65 s</output></p>
-    </div>
-    <div class="lane" data-lane="acro">
-      <h3>acro</h3>
-      <div class="pages" aria-hidden="true"></div>
-      <p class="clock"><output>17.1 s</output></p>
-    </div>
-    <p class="status" role="status"></p>
-  </div>
-
-  <div class="data">
-    <figure>
-      <figcaption>Seconds per run, 30 pages</figcaption>
-      <svg viewBox="0 0 560 344" role="img" aria-label="Line chart. acro takes 4.6 seconds with 25 acronyms, 6.7 with 50, 17.1 with 100 and 90 with 200. fastacro stays between 0.6 and 0.8 seconds.">
-        <g class="grid"><line x1="56" x2="526" y1="288.0" y2="288.0"/><line x1="56" x2="526" y1="208.1" y2="208.1"/><line x1="56" x2="526" y1="128.1" y2="128.1"/><line x1="56" x2="526" y1="48.2" y2="48.2"/></g><g class="axis"><text x="46" y="293.0" text-anchor="end">0</text><text x="46" y="213.1" text-anchor="end">30</text><text x="46" y="133.1" text-anchor="end">60</text><text x="46" y="53.2" text-anchor="end">90</text><text x="173.5" y="312" text-anchor="middle">50</text><text x="291.0" y="312" text-anchor="middle">100</text><text x="408.5" y="312" text-anchor="middle">150</text><text x="526.0" y="312" text-anchor="middle">200</text><text x="291" y="338" text-anchor="middle">acronyms declared</text></g>
-        <polyline class="l-acro" points="114.8,275.8 173.5,270.1 291.0,242.5 526.0,48.0"/><polyline class="l-fast" points="114.8,286.3 173.5,286.2 291.0,286.3 526.0,286.0"/><circle class="d-acro" cx="114.8" cy="275.8" r="4.5"/><circle class="d-acro" cx="173.5" cy="270.1" r="4.5"/><circle class="d-acro" cx="291.0" cy="242.5" r="4.5"/><circle class="d-acro" cx="526.0" cy="48.0" r="4.5"/><circle class="d-fast" cx="114.8" cy="286.3" r="4.5"/><circle class="d-fast" cx="173.5" cy="286.2" r="4.5"/><circle class="d-fast" cx="291.0" cy="286.3" r="4.5"/><circle class="d-fast" cx="526.0" cy="286.0" r="4.5"/>
-        <g class="lab"><text x="506" y="38" text-anchor="end">acro 90 s</text><text x="526" y="272" text-anchor="end">fastacro 0.76 s</text></g>
-      </svg>
-    </figure>
-    <div>
-      <h3 id="why">Why acro slows down</h3>
-      <p>Each time acro sets a property, it searches a list of every acronym's value and then removes duplicates from it. That happens about a hundred times per declaration, and again on every <code>\ac</code>.</p>
-      <p>fastacro gives every value its own name inside TeX and looks it up directly. The thousandth acronym costs as much as the first.</p>
-      <table>
-        <caption>A whole book, in seconds per run</caption>
-        <thead><tr><th scope="col">Pages</th><th scope="col">Acronyms</th><th scope="col">fastacro</th><th scope="col">acro</th></tr></thead>
-        <tbody>
-          <tr><td>300</td><td>500</td><td class="win">2.2</td><td>Over 30 min</td></tr>
-          <tr><td>300</td><td>1000</td><td class="win">2.6</td><td>Not tried</td></tr>
-          <tr><td>500</td><td>1000</td><td class="win">3.6</td><td>Not tried</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-  <p class="fine">Synthetic text with ten acronym calls per page, pdfLaTeX from TeX Live 2026 and acro 3.8, on an Apple M4 Pro. Without any acronym package, 300 pages take 1.4 s and 500 pages take 2.1 s. Times are for a run with a settled aux file. acro with 500 acronyms is its first run, and on 300 pages we stopped that run after 30 minutes. The replay spreads the pages evenly over the run. <a href="https://github.com/lexiq-oss/fastacro/tree/main/bench">Run the benchmark yourself</a>.</p>
+<section class="wrap ask">
+<div><h2>Change one line. Keep the rest.</h2>
+<p>Your declarations, commands and options stay as they are. fastacro understands the ones from acro version 3 and prints the same pages.</p>
+<p>If you change your mind, put the old line back. Nothing else in your document depends on it.</p></div>
+<div class="demo" data-state="open">
+<p class="where">{{icon:file-text}}thesis.tex, preamble</p>
+<div class="lines"><p class="same">\documentclass{book}</p>
+<div class="fold old"><p>\usepackage{acro}</p></div>
+<div class="fold new"><p>\usepackage{fastacro}</p></div>
+<p class="same">\DeclareAcronym{mri}{</p><p class="same">&nbsp;&nbsp;short = MRI ,</p><p class="same">&nbsp;&nbsp;long = magnetic resonance imaging</p><p class="same">}</p></div>
+<div class="act"><span role="status">100 acronyms: <b>17.1 s</b> per run</span><span class="btns"><button type="button" class="yes" data-do="accepted">{{icon:replace}}Switch to fastacro</button><button type="button" data-do="open" class="undo">{{icon:undo-2}}Undo</button></span></div>
+</div>
 </section>
 
-<section id="features" aria-labelledby="feat-title">
-  <div class="top">
-    <h2 id="feat-title">Everything a long document asks for</h2>
-    <p>Every one of these keeps the name acro gave it.</p>
-  </div>
-  <ul class="features">
-    <li>{{icon:table-2}}<h3>Eight list layouts</h3><p>From a plain list to a table that breaks across pages.</p><code>template = longtable</code></li>
-    <li>{{icon:link}}<h3>Links to the list</h3><p>Click an acronym in the PDF to see what it means.</p><code>make-links = true</code></li>
-    <li>{{icon:book-open}}<h3>Fresh start per chapter</h3><p>Spell acronyms out again in each part of a book.</p><code>barriers/reset = true</code></li>
-    <li>{{icon:tags}}<h3>Separate lists</h3><p>Tag acronyms and print one list for each subject.</p><code>include = physics</code></li>
-    <li>{{icon:languages}}<h3>Other languages</h3><p>Show the original term and translate the list text.</p><code>language = german</code></li>
-    <li>{{icon:search}}<h3>Index entries</h3><p>Send every acronym you use to the index.</p><code>index/use = true</code></li>
-    <li>{{icon:bookmark}}<h3>Clean PDF bookmarks</h3><p>Acronyms work in headings and stay plain text in bookmarks.</p><code>pdfstring = MRI</code></li>
-    <li>{{icon:braces}}<h3>Your own templates</h3><p>Decide what the first use and the list look like.</p><code>\NewAcroTemplate</code></li>
-  </ul>
+<section class="wrap speed" id="speed">
+<div class="speed-text"><h2>See the difference for yourself</h2>
+<p>Choose how many acronyms a 30-page document declares, then start both builds. The clocks replay times we measured, at full length.</p></div>
+<div class="race">
+<form class="controls"><fieldset><legend>Acronyms</legend><div class="seg"><label><input type="radio" name="n" value="25"><span>25</span></label><label><input type="radio" name="n" value="50"><span>50</span></label><label><input type="radio" name="n" value="100" checked><span>100</span></label><label><input type="radio" name="n" value="200"><span>200</span></label><label><input type="radio" name="n" value="500"><span>500</span></label></div></fieldset>
+<button class="button" type="submit"><span class="go">{{icon:play}}</span><span class="again">{{icon:rotate-ccw}}</span><span class="label">Start both builds</span></button></form>
+<div class="lane quick" data-lane="fast"><b>fastacro</b><span class="track"><i></i></span><output>0.65 s</output></div>
+<div class="lane slow" data-lane="acro"><b>acro</b><span class="track"><i></i></span><output>17.1 s</output></div>
+<p class="status" role="status"></p>
+</div>
 </section>
 
-<section class="compat" aria-labelledby="compat-title">
-  <div class="top">
-    <h2 id="compat-title">Your document stays the same</h2>
-    <p>Our tests build 20 documents with acro and with fastacro and compare the pages pixel by pixel. They all match.</p>
-  </div>
-  <div class="cols">
-    <ul class="ticks">
-      <li>{{icon:check}}acro version 3 commands, options and properties keep their names</li>
-      <li>{{icon:check}}Works with pdfLaTeX, XeLaTeX and LuaLaTeX</li>
-      <li>{{icon:check}}The first run already prints short forms</li>
-      <li>{{icon:check}}Acronyms work in uppercase running heads</li>
-    </ul>
-    <div class="missing">
-      <h3>{{icon:triangle-alert}}Stay with acro for now if you use</h3>
-      <ul>
-        <li>the old interface of acro version 2</li>
-        <li>acro's internal <code>\acro_…:n</code> functions</li>
-      </ul>
-    </div>
-  </div>
+<section class="wrap pair">
+<div><h2>More acronyms, same speed</h2><p>acro searches its whole list every time it sets a property, so each acronym makes all the others slower. fastacro looks each value up directly. The thousandth costs as much as the first.</p><div class="crop"><p class="cap">Seconds per run, 30 pages</p><svg class="chart" viewBox="0 0 490 292" role="img" aria-label="Line chart of seconds per run for 30 pages. acro takes 4.6 seconds with 25 acronyms, 6.7 with 50, 17.1 with 100 and 90 with 200. fastacro stays between 0.6 and 0.8 seconds."><g class="grid"><line x1="44" x2="474" y1="236.0" y2="236.0"/><line x1="44" x2="474" y1="170.7" y2="170.7"/><line x1="44" x2="474" y1="105.4" y2="105.4"/><line x1="44" x2="474" y1="40.1" y2="40.1"/></g><g class="axis"><text x="34" y="241.0" text-anchor="end">0</text><text x="34" y="175.7" text-anchor="end">30</text><text x="34" y="110.4" text-anchor="end">60</text><text x="34" y="45.1" text-anchor="end">90</text><text x="151.5" y="260" text-anchor="middle">50</text><text x="259.0" y="260" text-anchor="middle">100</text><text x="366.5" y="260" text-anchor="middle">150</text><text x="474.0" y="260" text-anchor="middle">200</text><text x="259" y="286" text-anchor="middle">acronyms</text></g><g class="slow"><polyline points="97.8,226.0 151.5,221.4 259.0,198.8 474.0,40.0"/><circle cx="97.8" cy="226.0" r="4.5"/><circle cx="151.5" cy="221.4" r="4.5"/><circle cx="259.0" cy="198.8" r="4.5"/><circle cx="474.0" cy="40.0" r="4.5"/></g><g class="quick"><polyline points="97.8,234.7 151.5,234.5 259.0,234.6 474.0,234.3"/><circle cx="97.8" cy="234.7" r="4.5"/><circle cx="151.5" cy="234.5" r="4.5"/><circle cx="259.0" cy="234.6" r="4.5"/><circle cx="474.0" cy="234.3" r="4.5"/></g><g class="names"><text x="452" y="32" text-anchor="end">acro, 90 s</text><text x="474" y="222" text-anchor="end">fastacro, 0.8 s</text></g></svg></div></div>
+<div><h2>A whole book in seconds</h2><p>These are full runs with ten acronyms on every page. Without any acronym package, 300 pages take 1.4 seconds and 500 pages take 2.1.</p><div class="crop"><p class="cap">Seconds per run</p><table><thead><tr><th scope="col">Pages</th><th scope="col">Acronyms</th><th scope="col">fastacro</th><th scope="col">acro</th></tr></thead><tbody><tr><td>300</td><td>500</td><td><b>2.2</b></td><td>Over 30&nbsp;min</td></tr><tr><td>300</td><td>1000</td><td><b>2.6</b></td><td>Not tried</td></tr><tr><td>500</td><td>1000</td><td><b>3.6</b></td><td>Not tried</td></tr></tbody></table></div></div>
+<p class="fine">Measured with pdfLaTeX from TeX Live 2026 and acro 3.8 on an Apple M4 Pro, on runs with a settled aux file. For acro with 500 acronyms we timed the first run, and stopped it after 30 minutes on 300 pages. <a href="https://github.com/lexiq-oss/fastacro/tree/main/bench">Run the benchmark yourself</a></p>
 </section>
 
-<section id="install" aria-labelledby="install-title">
-  <div class="top">
-    <h2 id="install-title">Install one file</h2>
-    <p>You need LaTeX from June 2022 or later.</p>
-  </div>
-  <div class="install">
-    <div class="card">
-      <h3>{{icon:cloud-upload}}Overleaf or one document</h3>
-      <p>Download the file and put it next to your main file. On Overleaf, upload it to the project.</p>
-      <a class="button second" href="fastacro.sty" download>{{icon:download}}Download fastacro.sty</a>
-    </div>
-    <div class="card">
-      <div class="row">
-        <h3>{{icon:terminal}}Every document on your computer</h3>
-        <button class="button second small copy-btn" type="button" data-copy="cmd">{{icon:copy}}{{icon:check}}<span>Copy</span></button>
-      </div>
-      <div class="code">
-        <pre tabindex="0"><code id="cmd">d="$(kpsewhich -var-value TEXMFHOME)/tex/latex/fastacro"
+<section class="files"><div class="wrap">
+<div><h2>The same pages, pixel for pixel</h2>
+<p>We build 20 documents with acro and with fastacro and compare every page. All of them match, and the comparison runs again whenever the code changes.</p>
+<p>It works with pdfLaTeX, XeLaTeX and LuaLaTeX. <a href="https://github.com/lexiq-oss/fastacro/tree/main/tests">See the tests</a></p></div>
+<ul class="tree" aria-label="Some of the compared documents"><li>{{icon:circle-check}}list-longtable.tex <span>lists</span></li><li>{{icon:circle-check}}links.tex <span>PDF links</span></li><li>{{icon:circle-check}}cite.tex <span>citations</span></li><li>{{icon:circle-check}}barriers.tex <span>chapters</span></li><li>{{icon:circle-check}}style-footnote.tex <span>first use</span></li><li>{{icon:circle-check}}custom.tex <span>own templates</span></li><li class="rest">and 14 more</li></ul>
+</div></section>
+
+<section class="wrap more" id="features"><h2>What else it does</h2><dl><div>{{icon:table-2}}<dt>Eight list layouts</dt><dd>Print a plain list, or a table that breaks across pages.</dd><dd><code>template = longtable</code></dd></div><div>{{icon:link}}<dt>Links to the list</dt><dd>Readers click an acronym in the PDF to see what it means.</dd><dd><code>make-links = true</code></dd></div><div>{{icon:book-open}}<dt>A fresh start per chapter</dt><dd>Spell acronyms out again in each part of a book.</dd><dd><code>barriers/reset = true</code></dd></div><div>{{icon:tags}}<dt>Separate lists</dt><dd>Tag acronyms and print one list for each subject.</dd><dd><code>include = physics</code></dd></div><div>{{icon:languages}}<dt>Other languages</dt><dd>Show the original term and translate the list text.</dd><dd><code>language = german</code></dd></div><div>{{icon:search}}<dt>Index entries</dt><dd>Send the acronyms you use to the index.</dd><dd><code>index/use = true</code></dd></div><div>{{icon:bookmark}}<dt>Clean PDF bookmarks</dt><dd>Acronyms in headings become plain text in the bookmarks.</dd><dd><code>pdfstring = MRI</code></dd></div><div>{{icon:braces}}<dt>Your own templates</dt><dd>Decide what the first use and the list look like.</dd><dd><code>\NewAcroTemplate</code></dd></div></dl></section>
+
+<section class="wrap get" id="install">
+<div class="get-text"><svg class="mark" viewBox="40 40 432 432" aria-hidden="true"><path fill="#8976cd" d="M156 40H356A116 116 0 0 1 472 156V262Q472 278 456 279C410 284 372 284 340 292C308 300 300 308 292 340C284 372 284 410 279 456Q278 472 262 472H156A116 116 0 0 1 40 356V156A116 116 0 0 1 156 40Z"/><circle cx="208" cy="208" r="92" fill="#fff"/><circle id="pupil" cx="232" cy="232" r="46" fill="#2e2159"/><path fill="#b9a9f0" d="M456 303C410 306 380 306 352 312C324 318 318 324 312 352C306 380 306 410 303 456Q303 470 316 466C384 444 444 384 466 316Q470 303 456 303Z"/></svg>
+<h2>Install fastacro</h2>
+<p>It is one file. Add it, change <code>\usepackage{acro}</code> to <code>\usepackage{fastacro}</code>, and build twice.</p></div>
+<div><ul class="dl">
+<li><a href="/fastacro.sty" download>{{icon:file-text}}<span class="sys">One document</span><span class="req">Put the file next to your main .tex file</span><span class="ext">Download .sty {{icon:download}}</span></a></li>
+<li><a href="/fastacro.sty" download>{{icon:cloud-upload}}<span class="sys">Overleaf</span><span class="req">Upload the file to your project</span><span class="ext">Download .sty {{icon:download}}</span></a></li>
+</ul>
+<div class="term"><p>{{icon:terminal}}<span><b>Every document on your computer</b><span>Paste this into a terminal on Mac or Linux</span></span></p>
+<div class="code"><pre tabindex="0"><code id="cmd">d="$(kpsewhich -var-value TEXMFHOME)/tex/latex/fastacro"
 mkdir -p "$d"
-curl -o "$d/fastacro.sty" https://fastacro.lexiq.app/fastacro.sty</code></pre>
-      </div>
-    </div>
-    <div class="card swap">
-      <h3>{{icon:replace}}Then change the line and build twice</h3>
-      <p class="diff"><del>\usepackage{acro}</del> <ins>\usepackage{fastacro}</ins></p>
-    </div>
-  </div>
+curl -o "$d/fastacro.sty" https://fastacro.lexiq.app/fastacro.sty</code></pre><button class="copy" type="button" data-copy="cmd" aria-label="Copy the commands">{{icon:copy}}{{icon:check}}</button></div></div></div>
 </section>
 
-<section class="license" aria-labelledby="license-title">
-  <div class="top">
-    <h2 id="license-title">Free to use, with credit where it is due</h2>
-    <p>The <a href="https://github.com/lexiq-oss/fastacro/blob/main/LICENSE">Lexiq Attribution License</a> is one page long.</p>
-  </div>
-  <dl>
-    <div><dt>{{icon:graduation-cap}}Personal, academic and research work</dt><dd>Free, and you owe no credit. Theses, papers and grant proposals all count.</dd></div>
-    <div><dt>{{icon:briefcase}}Professional work</dt><dd>Free, with one credit line where readers can find it. <code>\fastacrocredit</code> prints it.</dd></div>
-    <div><dt>{{icon:code-xml}}Reusing the code</dt><dd>Keep the license and credit fastacro by Lexiq with a link.</dd></div>
-  </dl>
-</section>
+<section class="wrap learn"><div><h2>Questions</h2><div class="faq"><details><summary>Will my acro document work without changes?{{icon:chevron-down}}</summary><p>If it uses acro version 3, yes: the commands, options and properties have the same names. The older version 2 interface and acro's internal <code>\acro_…:n</code> functions are not included, so stay with acro if you depend on those.</p></details><details><summary>Can I use it on Overleaf?{{icon:chevron-down}}</summary><p>Yes. Upload <code>fastacro.sty</code> to your project, next to your main file. It is not part of TeX Live yet, so Overleaf does not have it built in.</p></details><details><summary>Which LaTeX do I need?{{icon:chevron-down}}</summary><p>LaTeX from June 2022 or later, with pdfLaTeX, XeLaTeX or LuaLaTeX.</p></details><details><summary>Why is acro slow with many acronyms?{{icon:chevron-down}}</summary><p>Each time acro sets a property, it searches a list of every acronym's value and then removes duplicates from it. That happens about a hundred times per declaration, and again on every <code>\ac</code>. fastacro looks each value up directly.</p></details><details><summary>Is any output different?{{icon:chevron-down}}</summary><p>The finished pages match. On purpose, the first run already prints short forms, and acronyms work in uppercase running heads. The manual lists every difference.</p></details><details><summary>Is it free?{{icon:chevron-down}}</summary><p>Yes. Personal, academic and research work needs no credit. Professional work needs one credit line, which <code>\fastacrocredit</code> prints. If you reuse the code, keep the <a href="https://github.com/lexiq-oss/fastacro/blob/main/LICENSE">license</a> and link to fastacro.</p></details></div></div>
+<div><h2>Read more</h2><ul class="rows">
+<li><a href="/fastacro-doc.pdf">{{icon:book-text}}<span><b>Manual</b><span>Commands, options and the differences from acro</span></span>{{icon:arrow-right}}</a></li>
+<li><a href="https://github.com/lexiq-oss/fastacro/blob/main/examples/example.tex">{{icon:file-text}}<span><b>Example document</b><span>A complete file to copy and change</span></span>{{icon:arrow-right}}</a></li>
+<li><a href="https://github.com/lexiq-oss/fastacro/issues/new/choose">{{icon:triangle-alert}}<span><b>Report a problem</b><span>Send a small example that goes wrong</span></span>{{icon:arrow-right}}</a></li>
+<li><a href="https://writer.lexiq.app/">{{icon:square-pen}}<span><b>Lexiq Writer</b><span>Our LaTeX editor for Mac, Windows and Linux</span></span>{{icon:arrow-right}}</a></li>
+</ul></div></section>
 </main>
-
-<footer>
-  <div>
-    <picture><source media="(prefers-color-scheme: dark)" srcset="lockup-on-dark.svg"><img src="lockup.svg" alt="lexiq-oss"></picture>
-    <p>Made by <a href="https://lexiq.app">Lexiq</a>. fastacro is an independent package. It is not affiliated with <a href="https://ctan.org/pkg/acro">acro</a> by Clemens Niederberger, whose interface it follows with thanks.</p>
-  </div>
-  <ul>
-    <li><a href="https://github.com/lexiq-oss/fastacro">{{icon:github}}Source code</a></li>
-    <li><a href="fastacro-doc.pdf">{{icon:book-text}}Manual</a></li>
-    <li><a href="https://github.com/lexiq-oss/fastacro/issues">{{icon:file-text}}Report a problem</a></li>
-    <li><a href="https://github.com/lexiq-oss/fastacro/blob/main/LICENSE">{{icon:scale}}License</a></li>
-  </ul>
-</footer>
-<script src="script.js"></script>
+<footer><div class="wrap"><span>Lexiq makes tools for writing papers in LaTeX.<br>fastacro is not affiliated with <a href="https://ctan.org/pkg/acro">acro</a> by Clemens Niederberger, whose interface it follows with thanks.</span><nav aria-label="Footer"><a href="https://lexiq.app">Lexiq</a><a href="https://writer.lexiq.app">Lexiq Writer</a><a href="https://github.com/lexiq-oss/fastacro">GitHub</a><a href="https://github.com/lexiq-oss/fastacro/blob/main/LICENSE">License</a></nav></div></footer>
+<script src="/script.js" defer></script>
 </body>
 </html>

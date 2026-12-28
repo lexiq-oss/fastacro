@@ -6,50 +6,45 @@ const TIMES = {
   200: { fast: 0.76, acro: 90.06 },
   500: { fast: 0.82, acro: 1038.81 },
 };
-const PAGES = 30;
 const form = document.querySelector(".controls");
-const status = document.querySelector(".status");
-const lanes = [...document.querySelectorAll(".lane")].map((el) => {
-  const pages = el.querySelector(".pages");
-  pages.innerHTML = "<i></i>".repeat(PAGES);
-  return { key: el.dataset.lane, cells: [...pages.children], clock: el.querySelector("output") };
-});
+const status = document.querySelector(".race .status");
+const lanes = [...document.querySelectorAll(".lane")].map((el) => ({ key: el.dataset.lane, bar: el.querySelector("i"), clock: el.querySelector("output") }));
 let frame = 0;
 
-const words = (s) => (s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.floor(s % 60)} s`);
-const clock = (s, end) => (s < 60 ? `${s.toFixed(end && s < 10 ? 2 : 1)} s` : `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`);
+const words = (s) => (s < 60 ? `${s.toFixed(1)} seconds` : `${Math.floor(s / 60)} min ${Math.floor(s % 60)} s`);
+const clock = (s, end) => (s < 60 ? `${s.toFixed(end && s < 1 ? 2 : 1)} s` : `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`);
 const chosen = () => TIMES[new FormData(form).get("n")];
 
 function draw(times, t) {
-  for (const { key, cells, clock: out } of lanes) {
-    const total = times[key];
-    const now = Math.min(t, total);
-    const done = Math.floor((now / total) * PAGES);
-    cells.forEach((c, i) => c.classList.toggle("on", i < done));
-    out.textContent = clock(now, now === total);
+  for (const { key, bar, clock: out } of lanes) {
+    const now = Math.min(t, times[key]);
+    bar.style.transform = `scaleX(${now / times[key]})`;
+    out.textContent = clock(now, now === times[key]);
   }
 }
-function button(text, again) {
+function button(text, running) {
   const b = form.querySelector("button");
-  b.classList.toggle("again", again);
+  b.classList.toggle("running", running);
   b.querySelector(".label").textContent = text;
 }
-function finish() {
+/** At rest, the bars compare the two times on one scale. */
+function rest() {
   cancelAnimationFrame(frame);
   const times = chosen();
   draw(times, Infinity);
+  for (const { key, bar } of lanes) bar.style.transform = `scaleX(${Math.max(times[key] / times.acro, 0.004)})`;
   status.textContent = `acro takes ${Math.round(times.acro / times.fast)} times as long.`;
   button("Start both builds", false);
 }
-form.addEventListener("change", finish);
+form.addEventListener("change", rest);
 form.addEventListener("submit", (e) => {
   e.preventDefault();
   cancelAnimationFrame(frame);
   const times = chosen();
   const start = performance.now();
   let told = false;
+  status.textContent = "Building both.";
   button("Start again", true);
-  status.textContent = "";
   const tick = () => {
     const t = (performance.now() - start) / 1000;
     draw(times, t);
@@ -62,21 +57,28 @@ form.addEventListener("submit", (e) => {
   };
   tick();
 });
-finish();
+rest();
+
+// The one-line change: make it, or put it back.
+const demo = document.querySelector(".demo");
+demo.addEventListener("click", (e) => {
+  const next = e.target.closest("[data-do]")?.dataset.do;
+  if (!next) return;
+  demo.dataset.state = next;
+  demo.querySelector("[role=status] b").textContent = next === "open" ? "17.1 s" : "0.65 s";
+  demo.querySelector(next === "open" ? ".yes" : ".undo").focus({ preventScroll: true });
+});
 
 for (const copy of document.querySelectorAll("[data-copy]")) {
-  const label = copy.querySelector("span");
   copy.addEventListener("click", async () => {
     const code = document.getElementById(copy.dataset.copy);
     try {
       await navigator.clipboard.writeText(code.textContent);
-      label.textContent = "Copied";
       copy.classList.add("done");
+      setTimeout(() => copy.classList.remove("done"), 2000);
     } catch {
-      label.textContent = "Press Ctrl+C";
       getSelection().selectAllChildren(code);
     }
-    setTimeout(() => { label.textContent = "Copy"; copy.classList.remove("done"); }, 2000);
   });
 }
 
@@ -90,15 +92,32 @@ function show(tab) {
     t.tabIndex = on ? 0 : -1;
     document.getElementById(t.getAttribute("aria-controls")).classList.toggle("on", on);
   }
+  document.querySelector(".says").textContent = tab.dataset.says;
 }
 for (const [i, tab] of tabs.entries()) {
   tab.addEventListener("click", () => show(tab));
   tab.addEventListener("keydown", (e) => {
-    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    const to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
     const next = tabs[(to + tabs.length) % tabs.length];
     show(next);
     next.focus();
   });
+}
+
+// The eye in the mark follows the pointer.
+const pupil = document.getElementById("pupil");
+const mark = pupil.closest("svg");
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  addEventListener("pointermove", (e) => {
+    const box = mark.getBoundingClientRect();
+    if (box.bottom < 0 || box.top > innerHeight) return;
+    const dx = e.clientX - (box.left + box.width * 0.39);
+    const dy = e.clientY - (box.top + box.height * 0.39);
+    const reach = Math.min(34, Math.hypot(dx, dy) / 4);
+    const angle = Math.atan2(dy, dx);
+    pupil.setAttribute("cx", 208 + Math.cos(angle) * reach);
+    pupil.setAttribute("cy", 208 + Math.sin(angle) * reach);
+  }, { passive: true });
 }
