@@ -1,0 +1,75 @@
+name: Something is wrong
+description: An error, a wrong result, or output that differs from acro
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The manual lists the [intended differences from acro](https://fastacro.lexiq.app/fastacro-doc.pdf) in section 7. Please check them first.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem is it?
+      options:
+        - LaTeX stops with an error
+        - The output differs from acro
+        - The output is wrong, and I have not compared it with acro
+        - The build is slow
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Small example
+      description: A complete document that shows the problem. Leave out everything it does not need, and any private text.
+      render: latex
+      value: |
+        \documentclass{article}
+        \usepackage{fastacro}
+        \DeclareAcronym{mri}{
+          short = MRI ,
+          long = magnetic resonance imaging
+        }
+        \begin{document}
+        \ac{mri}
+        \printacronyms
+        \end{document}
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happens, and what did you expect?
+      description: A screenshot of the PDF helps if the output looks wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Error message
+      description: The lines of the .log file from the first line that starts with an exclamation mark.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: fastacro version
+      description: The .log file has a line that starts with "Package: fastacro".
+      placeholder: 2026-12-28 v1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Engine
+      multiple: true
+      options: [pdfLaTeX, XeLaTeX, LuaLaTeX]
+    validations:
+      required: true
+  - type: input
+    id: tex
+    attributes:
+      label: TeX distribution
+      placeholder: TeX Live 2026, MiKTeX or Overleaf
+    validations:
+      required: true

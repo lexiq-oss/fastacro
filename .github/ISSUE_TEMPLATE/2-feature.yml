@@ -1,0 +1,28 @@
+name: Suggest a feature
+description: An option, command or list layout you are missing
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: Describe the document you are writing and what it needs.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: How could it look in LaTeX?
+      description: Optional. Show the code you would like to write and what it should print.
+      render: latex
+  - type: dropdown
+    id: acro
+    attributes:
+      label: Can acro do this?
+      description: fastacro follows the interface of acro version 3, so its names come first.
+      options:
+        - "Yes"
+        - "No"
+        - I do not know
+    validations:
+      required: true
