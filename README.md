@@ -12,7 +12,7 @@ Fast acronyms for LaTeX, with the interface of [acro](https://ctan.org/pkg/acro)
 +\usepackage{fastacro}
 ```
 
-That line is the whole migration. `\DeclareAcronym`, `\ac`, `\acp`, `\printacronyms`, `\acsetup` and acro's templates keep working, and the pages come out the same.
+That is the only change you need to make. `\DeclareAcronym`, `\ac`, `\acp`, `\printacronyms`, `\acsetup` and acro's templates keep working, and the pages come out the same.
 
 Website: [fastacro.lexiq.app](https://fastacro.lexiq.app). Manual: [doc/fastacro-doc.pdf](doc/fastacro-doc.pdf).
 
